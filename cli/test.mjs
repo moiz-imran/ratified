@@ -304,6 +304,23 @@ test('doctor reports the workflow automations whose last run failed', () => {
   assert.match(out, /FAIL automation denied: last run [^\n]*: why\n/);
 });
 
+test('automations lists them, and creates only the named one that Orca does not have', () => {
+  const h = home();
+  assert.match(h.cli('automations').out, /automations\.py is missing\. Run `npx ratified@latest init`/);
+  h.cli('init');
+  h.env.ORCA_LIST = JSON.stringify({ result: { automations: [{ name: 'Workflow digest' }] } });
+  const list = h.cli('automations');
+  assert.equal(list.status, 0, list.out);
+  assert.match(list.out, /digest +in Orca .*\npr-comments +missing/);
+  const { status, out } = h.cli('automations digest human-rows --workspace path:/x --dry-run');
+  assert.equal(status, 0, out);
+  assert.match(out, /digest: Orca already has/);
+  assert.match(out, /orca automations create --name 'Human review rows' [^]* --workspace path:\/x\n/);
+  assert.equal(h.cli('automations human-rows').status, 1); // the fake Orca refuses `create`, and the failure reaches the shell
+  assert.equal(h.cli('automations nope').status, 2);
+  assert.equal(h.cli('doctor --workspace x').status, 2);
+});
+
 test('a Git checkout is refused, also through a symlink', () => {
   const h = home();
   mkdirSync(h.path('code/.git'), { recursive: true });

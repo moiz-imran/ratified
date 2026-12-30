@@ -20,6 +20,7 @@ python3 -I bin/review-gate.py test
 python3 -I bin/test_pipeline.py
 python3 -I bin/probe.py test
 python3 -I adapters/orca/due.py test
+python3 -I adapters/orca/automations.py test
 python3 -B -m unittest discover -s eval/tests
 python3 -B eval/run.py preflight
 npm test

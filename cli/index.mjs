@@ -5,6 +5,7 @@
  *   npx ratified init [--host orca|t3] [--dry-run] [--force]
  *   npx ratified@latest update [--dry-run] [--force]
  *   npx ratified doctor
+ *   npx ratified automations [<name>...] [--workspace <selector>] [--dry-run]
  *   npx ratified demo [--fast] [--keep]
  *
  * ~/.ratified/.install.json records a hash of everything written. On the next run, a file that still
@@ -467,15 +468,26 @@ function doctor() {
   return failed ? 1 : 0;
 }
 
+/** The installed script does the work, because the automations it creates run the installed due.py. */
+function automations(names, { workspace, 'dry-run': dryRun }) {
+  requirePython();
+  const script = join(ROOT, 'adapters', 'orca', 'automations.py');
+  if (!existsSync(script)) throw new Stop(`${show(script)} is missing. Run \`npx ratified@latest ${existsSync(RECORD) ? 'update' : 'init'}\` first`);
+  const args = ['-I', '-B', script, ...names, ...(workspace ? [`--workspace=${workspace}`] : []), ...(dryRun ? ['--dry-run'] : [])];
+  return spawnSync('python3', args, { stdio: 'inherit' }).status ?? 1;
+}
+
 const USAGE = `Usage:
   npx ratified init [--host <name>] [--dry-run] [--force]   install, or repair an install
   npx ratified@latest update [--dry-run] [--force]          move to the newest version
   npx ratified doctor                                       check the install
+  npx ratified automations [<name>...] [--dry-run]          list the optional Orca automations, or create the named ones
   npx ratified demo [--fast] [--keep]                       watch the gate block and allow pushes, with fake agents
 
   --host      the app that starts workers: orca (default) or t3
   --dry-run   print every change and write nothing
   --force     replace files you edited, after saving a copy of each
+  --workspace automations: the Orca workspace they run in (default: the one you are in)
   --fast      demo: print without pauses
   --keep      demo: keep the temporary repo and ticket folder to look at`;
 
@@ -484,6 +496,7 @@ function main() {
     allowPositionals: true,
     options: {
       host: { type: 'string' }, 'dry-run': { type: 'boolean' }, force: { type: 'boolean' },
+      workspace: { type: 'string' },
       fast: { type: 'boolean' }, keep: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' },
     },
@@ -492,7 +505,8 @@ function main() {
   if (values.version) return console.log(VERSION);
   if (values.help) return console.log(USAGE);
   const demoOnly = (values.fast || values.keep) && command !== 'demo';
-  if (extra.length || !['init', 'update', 'doctor', 'demo'].includes(command) || demoOnly
+  if ((extra.length && command !== 'automations') || !['init', 'update', 'doctor', 'automations', 'demo'].includes(command) || demoOnly
+      || (values.workspace !== undefined && command !== 'automations')
       || (values.host !== undefined && command !== 'init')) {
     console.error(USAGE);
     return 2;
@@ -502,6 +516,7 @@ function main() {
     const live = process.stdout.isTTY && !process.env.CI;
     return demo({ pause: live && !values.fast ? 400 : 0, keep: values.keep, color: live && !process.env.NO_COLOR });
   }
+  if (command === 'automations') return automations(extra, values);
   return command === 'doctor' ? doctor() : sync(command, values);
 }
 

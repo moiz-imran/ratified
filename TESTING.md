@@ -25,9 +25,10 @@ Run every command from the repository root. This is the same list as [CONTRIBUTI
 | `python3 -I bin/test_pipeline.py` | `ok` | `pipeline.py`: one ticket walked through every phase (ticket text, plan, map, plan review, build, review rounds, triage, repair, slices) on a throwaway repo, and `roles.toml` staying readable by the Workflow Guard. |
 | `python3 -I bin/probe.py test` | `probe.py: ok` | `probe.py`: case selection from outcomes rows and finding matches. |
 | `python3 -I adapters/orca/due.py test` | `ok` | The Orca automation prechecks in `adapters/orca/due.py`. |
+| `python3 -I adapters/orca/automations.py test` | `ok` | `adapters/orca/automations.py`, which creates the Orca automations. It uses a fake Orca call. |
 | `python3 -B -m unittest discover -s eval/tests` | `OK` | The eval harness with fake agents (`eval/tests/test_eval.py`) and its statistics (`eval/tests/test_stats.py`). It takes a few minutes. |
 | `python3 -B eval/run.py preflight` | exit code 0 | The eval cases load and the offline setup works. |
-| `npm test` | `fail 0` | `cli/test.mjs`: packs the real npm tarball, runs `init`, `update`, `doctor` and `demo` from it against temporary home folders, and checks what the tarball holds. |
+| `npm test` | `fail 0` | `cli/test.mjs`: packs the real npm tarball, runs `init`, `update`, `doctor`, `automations` and `demo` from it against temporary home folders, and checks what the tarball holds. |
 
 `python3 -I` keeps your environment and the current folder off the import path, as the hooks run in real use. The eval commands use `-B` so they leave no `__pycache__` folders behind.
 
@@ -57,7 +58,7 @@ To run one eval test, name it: `python3 -B -m unittest eval.tests.test_eval.Eval
 2. Build the input in the test: a temporary repo, a ledger or an outcomes row written inline. Do not read anything from `~/.ratified`, `/tmp` folders the test did not make, or `eval/cases/` fixtures unless the test is about the eval.
 3. Write the check in the file's own style:
    - `bin/test_tools.py`, `bin/test_fieldrefs.py`, `bin/test_pipeline.py`: plain `assert` statements inside `main()`, with the value as the message (`assert got == want, got`). Put a one-line comment above each group that says what it proves. Call a script as a user would through the `tool()` helper, or import it with `sys.path.insert(0, str(BIN))` to test one function.
-   - `bin/review-gate.py`, `bin/probe.py`, `adapters/orca/due.py`: these keep their checks inside the script, under the `test` argument (`selftest()` in `review-gate.py`). Add to that function. Swap any global path, such as `RECEIPTS`, to a temporary folder and put it back afterwards.
+   - `bin/review-gate.py`, `bin/probe.py`, `adapters/orca/due.py`, `adapters/orca/automations.py`: these keep their checks inside the script, under the `test` argument (`selftest()` in `review-gate.py`). Add to that function. Swap any global path, such as `RECEIPTS`, to a temporary folder and put it back afterwards.
    - `eval/tests/`: a `test_*` method on a `unittest.TestCase`. Use `self.root`, the per-test temporary folder.
    - `cli/test.mjs`: a `test('<what it proves>', ...)` case with `node:assert/strict`. Get a temporary home with `home()` and run the packed CLI through it.
 4. Run the check and see it fail without your code change, then pass with it.
