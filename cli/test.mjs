@@ -134,7 +134,12 @@ test('update replaces our files, keeps edits and private files, and removes drop
   assert.match(h.read('.ratified/bin/gates.local.toml'), /~\/x/);
   assert.ok(!existsSync(h.path('.claude/skills/review-rubric')));
 
-  assert.match(h.cli('update').out, /npx ratified@latest update/); // an old cached copy must not downgrade
+  assert.match(h.cli('doctor').out, /FAIL ~\/\.ratified matches this command \([^)]*\): run `npm install -g ratified@latest`/);
+  const newest = release('9.9.10', () => {});
+  assert.match(h.cli('doctor', newest).out, /FAIL ~\/\.ratified matches this command \(9\.9\.10\): run `ratified update`/);
+  assert.doesNotMatch(h.cli('doctor', next).out, /matches this command/);
+
+  assert.match(h.cli('update').out, /npm install -g ratified@latest`, then `ratified update`/); // an old cached copy must not downgrade
 
   assert.equal(h.cli('update --force', next).status, 0);
   assert.match(h.read('.ratified/bin/roles.toml'), /new \$& text\n$/);
@@ -306,7 +311,7 @@ test('doctor reports the workflow automations whose last run failed', () => {
 
 test('automations lists them, and creates only the named one that Orca does not have', () => {
   const h = home();
-  assert.match(h.cli('automations').out, /automations\.py is missing\. Run `npx ratified@latest init`/);
+  assert.match(h.cli('automations').out, /automations\.py is missing\. Run `ratified init`/);
   h.cli('init');
   h.env.ORCA_LIST = JSON.stringify({ result: { automations: [{ name: 'Workflow digest' }] } });
   const list = h.cli('automations');

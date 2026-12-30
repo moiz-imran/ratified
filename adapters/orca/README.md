@@ -5,9 +5,9 @@ They show one way to adapt the workflow to an orchestrator app. [`docs/hosts.md`
 
 | Path | What it is |
 |---|---|
-| [`host.toml`](host.toml) | The command lines `pipeline.py` prints for Orca, and the install steps `npx ratified` prints. |
+| [`host.toml`](host.toml) | The command lines `pipeline.py` prints for Orca, and the install steps `ratified` prints. |
 | [`due.py`](due.py) | Prechecks for the automations below. It exits 0 when there is work and 1 when there is none. |
-| [`automations.py`](automations.py) | `npx ratified automations` runs it. It creates the automations below in Orca. |
+| [`automations.py`](automations.py) | `ratified automations` runs it. It creates the automations below in Orca. |
 | [`pr-review-tab.py`](pr-review-tab.py) | `UserPromptSubmit` hook that renames standalone PR review chats in Orca to `PR Review #<n>`. |
 | [`worker-settings.py`](worker-settings.py) | Generates gitignored `bin/worker-settings.json` to keep unused skills off for worker launches. |
 
@@ -30,15 +30,15 @@ They are optional, and nothing creates them for you. Each run starts an agent an
 Run this from an Orca workspace, or add `--workspace <selector>`. The runs start in that workspace:
 
 ```sh
-npx ratified automations                        # lists them, and which ones Orca has
-npx ratified automations human-rows --dry-run    # prints the command and creates nothing
-npx ratified automations digest human-rows       # creates these two
+ratified automations                        # lists them, and which ones Orca has
+ratified automations human-rows --dry-run    # prints the command and creates nothing
+ratified automations digest human-rows       # creates these two
 ```
 
 It uses the orchestrator's agent and model from `roles.toml`. It leaves an automation that Orca already has as it is.
 If you change that model later, remove the automation in Orca and create it again.
 
-`npx ratified doctor` fails when the last run of an enabled automation failed, or when its precheck timed out or crashed.
+`ratified doctor` fails when the last run of an enabled automation failed, or when its precheck timed out or crashed.
 It checks only automations whose prompt or precheck names `.ratified` or `agent-workflow`.
 
 | Automation | Schedule | Precheck | What the agent does |

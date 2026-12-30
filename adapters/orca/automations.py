@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Create the workflow's Orca automations (see README.md here). Needs a running Orca.
-`npx ratified automations` runs this script with the same arguments.
+`ratified automations` runs this script with the same arguments.
 
   python3 -I automations.py                                  list them, and which ones Orca has
   python3 -I automations.py <name>... [--workspace <selector>] [--dry-run]

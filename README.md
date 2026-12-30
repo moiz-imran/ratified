@@ -99,9 +99,10 @@ It needs Git and Python 3.11 or newer. It runs in a temporary folder with its ow
 You need the agents your `roles.toml` names, Git, and Python 3.11 or newer. My defaults use [Claude Code](https://code.claude.com/docs/en/setup) and the [Codex CLI](https://github.com/openai/codex), signed in. macOS and Linux are tested; on Windows, use WSL.
 
 ```sh
-npx ratified init --dry-run   # prints every change and writes nothing
-npx ratified init             # add --host t3 if you use T3 Code instead of Orca
-npx ratified doctor           # checks the install
+npm install -g ratified
+ratified init --dry-run   # prints every change and writes nothing
+ratified init             # add --host t3 if you use T3 Code instead of Orca
+ratified doctor           # checks the install
 ```
 
 `init` needs Node 20 or newer. It does these steps for Claude Code, Codex and Antigravity, when it finds them:
@@ -117,7 +118,7 @@ Then finish by hand:
 2. **Choose the gated repos.** Every repo with an origin is gated from now on. See step 6 below.
 3. **Describe your repos and roles**, as steps 2, 7, 8 and 9 below say. Put your changes in `bin/*.local.toml` files, which an update never touches.
 
-To move to a newer version, run `npx ratified@latest update`. It keeps any file you edited and tells you about it. `--force` replaces those files after it saves a copy of each.
+To move to a newer version, run `npm install -g ratified@latest`, then `ratified update`. `ratified doctor` tells you if you forgot the second step. The update keeps any file you edited and tells you about it. `--force` replaces those files after it saves a copy of each.
 
 If you set this workflow up by hand in `~/agent-workflow` before, move that folder to `~/.ratified`. Then change the old path in your hooks and instructions files. `init` reports the files that still name it.
 

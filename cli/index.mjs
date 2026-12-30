@@ -2,11 +2,11 @@
 /**
  * ratified: install the workflow playbook, skills, instructions and hooks for this user.
  *
- *   npx ratified init [--host orca|t3] [--dry-run] [--force]
- *   npx ratified@latest update [--dry-run] [--force]
- *   npx ratified doctor
- *   npx ratified automations [<name>...] [--workspace <selector>] [--dry-run]
- *   npx ratified demo [--fast] [--keep]
+ *   ratified init [--host orca|t3] [--dry-run] [--force]
+ *   ratified update [--dry-run] [--force]
+ *   ratified doctor
+ *   ratified automations [<name>...] [--workspace <selector>] [--dry-run]
+ *   ratified demo [--fast] [--keep]
  *
  * ~/.ratified/.install.json records a hash of everything written. On the next run, a file that still
  * matches its hash is ours to replace. Any other file was edited by the user: it stays as it is and is
@@ -27,6 +27,7 @@ import { demo, DemoError } from './demo.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(PKG, 'package.json'), 'utf8')).version;
+const UPGRADE = 'npm install -g ratified@latest';
 const HOME = homedir();
 const ROOT = join(HOME, '.ratified'); // the scripts and skills hard-code this path
 const RECORD = join(ROOT, '.install.json');
@@ -71,7 +72,7 @@ function readRecord() {
   const record = readJson(RECORD);
   const isHashes = (h) => h !== null && typeof h === 'object' && !Array.isArray(h) && Object.values(h).every((v) => typeof v === 'string');
   if (!isHashes(record.hashes) || !isHashes(record.pending ?? {}) || !['string', 'undefined'].includes(typeof record.version)) {
-    throw new Stop(`${show(RECORD)} is damaged. Move it away and run \`npx ratified init\``);
+    throw new Stop(`${show(RECORD)} is damaged. Move it away and run \`ratified init\``);
   }
   for (const [path, next] of Object.entries(record.pending ?? {})) {
     if (!existsSync(path)) continue;
@@ -334,10 +335,10 @@ const newer = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0;
 function sync(command, { host: wantedHost, force, 'dry-run': dryRun }) {
   requirePython();
   if (isCheckout()) throw new Stop('~/.ratified is a Git checkout. Update it with git pull, or move it away and run this again');
-  if (command === 'update' && !existsSync(RECORD)) throw new Stop('nothing to update: run `npx ratified init` first');
+  if (command === 'update' && !existsSync(RECORD)) throw new Stop('nothing to update: run `ratified init` first');
   const record = readRecord();
   if (record.version && newer(record.version, VERSION) && !force) {
-    throw new Stop(`version ${record.version} is installed and this is ${VERSION}. Run \`npx ratified@latest ${command}\``);
+    throw new Stop(`version ${record.version} is installed and this is ${VERSION}. Run \`${UPGRADE}\`, then \`ratified ${command}\``);
   }
 
   const host = planHost(wantedHost);
@@ -365,7 +366,7 @@ function sync(command, { host: wantedHost, force, 'dry-run': dryRun }) {
   }
 
   const next = [];
-  if (!agents.length) next.push('No agent found. Install Claude Code or Codex, then run `npx ratified init` again.');
+  if (!agents.length) next.push('No agent found. Install Claude Code or Codex, then run `ratified init` again.');
   if (ops.some((op) => op.agent === 'codex')) next.push('Codex skips a new hook until you trust it. Open Codex, run /hooks and trust the workflow gate.');
   if (command === 'init') {
     next.push('Every repo with an origin is now gated: agents cannot push there without a CLEAN review. To gate only some, set gate_origins in ~/.ratified/bin/gates.local.toml.');
@@ -375,7 +376,7 @@ function sync(command, { host: wantedHost, force, 'dry-run': dryRun }) {
   if ((command === 'init' || hostChanged) && host.install.steps) {
     next.push(`Host ${host.name}: ${host.install.about}\n${host.install.steps.map((s) => `       ${s}`).join('\n')}`);
   }
-  next.push('Check the install: `npx ratified doctor`');
+  next.push('Check the install: `ratified doctor`');
   console.log(`\nratified ${VERSION} is installed. Next:`);
   next.forEach((line, i) => console.log(`  ${i + 1}. ${line}`));
   return attention.length ? 1 : 0;
@@ -426,15 +427,18 @@ function doctor() {
   const agents = findAgents();
   if (isCheckout()) report(true, '~/.ratified is a Git checkout');
   else if (!existsSync(RECORD)) {
-    report(false, '~/.ratified is not installed', 'run `npx ratified init`');
+    report(false, '~/.ratified is not installed', 'run `ratified init`');
     return 1;
   } else {
     const { version, hashes, pending } = readRecord();
     // Files of an agent that is gone, or whose config folder moved, are not missing.
     const roots = [ROOT, ...agents.flatMap((a) => [a.skills, a.instructions])];
     const missing = Object.keys(hashes).filter((path) => !existsSync(path) && roots.some((r) => path === r || path.startsWith(r + sep)));
-    report(!pending, pending ? 'the last install or update stopped halfway' : `ratified ${version} installed`, 'run `npx ratified@latest init`');
-    report(!missing.length, 'installed files present', `run \`npx ratified update\` to restore ${missing.map(show).join(', ')}`);
+    report(!pending, pending ? 'the last install or update stopped halfway' : `ratified ${version} installed`, `run \`${UPGRADE}\`, then \`ratified init\``);
+    if (version && version !== VERSION) {
+      report(false, `~/.ratified matches this command (${VERSION})`, newer(VERSION, version) ? 'run `ratified update`' : `run \`${UPGRADE}\``);
+    }
+    report(!missing.length, 'installed files present', `run \`ratified update\` to restore ${missing.map(show).join(', ')}`);
   }
 
   const gate = run('python3', ['-I', '-B', join(ROOT, 'bin', 'review-gate.py'), 'test']);
@@ -449,7 +453,7 @@ function doctor() {
   for (const agent of agents) {
     const config = existsSync(agent.hooks) ? readJson(agent.hooks) : {};
     const hooked = hasGate(agent, config);
-    const fix = (path) => (isLink(path) && !existsSync(path) ? 'it is a symlink to a missing target' : 'run `npx ratified init`');
+    const fix = (path) => (isLink(path) && !existsSync(path) ? 'it is a symlink to a missing target' : 'run `ratified init`');
     report(hooked, `${agent.name}: hook in ${show(agent.hooks)}`, fix(agent.hooks));
     if (hooksOff(agent, config)) report(false, `${agent.name}: hooks are on`, `remove disableAllHooks from ${show(agent.hooks)}`);
     if (hooked && agent.bin === 'codex') console.log('     Codex runs it only after you trust it. This cannot be checked here: look in /hooks');
@@ -472,17 +476,19 @@ function doctor() {
 function automations(names, { workspace, 'dry-run': dryRun }) {
   requirePython();
   const script = join(ROOT, 'adapters', 'orca', 'automations.py');
-  if (!existsSync(script)) throw new Stop(`${show(script)} is missing. Run \`npx ratified@latest ${existsSync(RECORD) ? 'update' : 'init'}\` first`);
+  if (!existsSync(script)) throw new Stop(`${show(script)} is missing. Run \`ratified ${existsSync(RECORD) ? 'update' : 'init'}\` first`);
   const args = ['-I', '-B', script, ...names, ...(workspace ? [`--workspace=${workspace}`] : []), ...(dryRun ? ['--dry-run'] : [])];
   return spawnSync('python3', args, { stdio: 'inherit' }).status ?? 1;
 }
 
 const USAGE = `Usage:
-  npx ratified init [--host <name>] [--dry-run] [--force]   install, or repair an install
-  npx ratified@latest update [--dry-run] [--force]          move to the newest version
-  npx ratified doctor                                       check the install
-  npx ratified automations [<name>...] [--dry-run]          list the optional Orca automations, or create the named ones
-  npx ratified demo [--fast] [--keep]                       watch the gate block and allow pushes, with fake agents
+  ratified init [--host <name>] [--dry-run] [--force]   install, or repair an install
+  ratified update [--dry-run] [--force]                 copy this version over an older install
+  ratified doctor                                       check the install
+  ratified automations [<name>...] [--dry-run]          list the optional Orca automations, or create the named ones
+  ratified demo [--fast] [--keep]                       watch the gate block and allow pushes, with fake agents
+
+To move to a newer version: ${UPGRADE} && ratified update
 
   --host      the app that starts workers: orca (default) or t3
   --dry-run   print every change and write nothing

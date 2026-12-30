@@ -250,7 +250,7 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
     await say('- roles.local.toml: which agent and model plays each role');
     await say('- gates.local.toml: which repos are gated');
     await say('- checks.local.toml: the checks each repo runs before a review');
-    await say(`Install it with ${c.cyan('npx ratified init')}. These files live in ~/.ratified/bin/.`);
+    await say(`Install it with ${c.cyan('npm install -g ratified && ratified init')}. These files live in ~/.ratified/bin/.`);
     if (keep) await say(c.dim(`Kept ${work} and ${join(SCRATCH, ticket)}`));
     return 0;
   } catch (e) {
