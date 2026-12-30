@@ -102,6 +102,8 @@ test('init installs once, keeps existing config, and the installed scripts run',
   const again = h.cli('init');
   assert.equal(again.status, 0, again.out);
   assert.match(again.out, /Nothing to change/);
+  assert.match(again.out, /is already installed\. Check it: `ratified doctor`\n$/);
+  assert.doesNotMatch(again.out, /Next:/);
   assert.deepEqual(h.tree(), tree);
 
   const scripts = spawnSync('python3', ['-I', '-B', h.path('.ratified/bin/pipeline.py'), '--help'], { env: h.env, encoding: 'utf8' });
@@ -278,6 +280,18 @@ test('instructions that Claude Code imports count as present', () => {
   assert.match(h.cli('init').out, /CHECK +~\/\.claude\/CLAUDE\.md: names the old folder/);
 });
 
+test('doctor counts the problems, and uses colour only in a terminal', () => {
+  const h = home();
+  const plain = h.cli('doctor');
+  assert.equal(plain.status, 1);
+  assert.match(plain.out, /FAIL ~\/\.ratified is not installed[^\n]*\n\n1 problem\n$/);
+  const terminal = (env) => spawnSync('python3', ['-I', '-c', 'import pty, sys; pty.spawn(sys.argv[1:])', process.execPath, join(PKG, 'cli/index.mjs'), 'doctor'],
+    { env, encoding: 'utf8' }).stdout;
+  const { CI, NO_COLOR, ...env } = h.env;
+  assert.match(terminal(env), /\x1b\[31mFAIL\x1b\[0m/);
+  assert.doesNotMatch(terminal({ ...env, NO_COLOR: '1' }), /\x1b\[3/);
+});
+
 test('doctor fails when hooks are off, and ignores the files of an agent that is gone', () => {
   const h = home();
   h.write('.claude/settings.json', '{"disableAllHooks": true}');
@@ -412,6 +426,9 @@ test('--host selects T3 once, and bad arguments fail', () => {
   assert.equal(h.cli('update --host t3').status, 2);
   assert.equal(h.cli('init --nope').status, 1);
   assert.equal(h.cli('init --fast').status, 2);
+  const unknown = h.cli('foo');
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out, /unknown command "foo"/);
   assert.match(home().cli('update').out, /ratified init/);
 });
 

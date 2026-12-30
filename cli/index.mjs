@@ -23,7 +23,7 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { demo, DemoError } from './demo.mjs';
+import { demo, DemoError, style } from './demo.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(PKG, 'package.json'), 'utf8')).version;
@@ -40,6 +40,9 @@ const namesOldRoot = (text) => ['~', '$HOME', '${HOME}', HOME].some((home) => te
 const OLD_GATE = 'agent-workflow/bin/review-gate.py';
 const START = '<!-- ratified:start (managed by ratified; write your own text outside this block) -->';
 const END = '<!-- ratified:end -->';
+
+const live = process.stdout.isTTY && !process.env.CI;
+const color = live && !process.env.NO_COLOR;
 
 class Stop extends Error {}
 
@@ -381,6 +384,11 @@ function sync(command, { host: wantedHost, force, 'dry-run': dryRun }) {
     return attention.length ? 1 : 0;
   }
 
+  if (!ops.length && agents.length) {
+    console.log(`\nratified ${VERSION} is already installed. Check it: \`ratified doctor\``);
+    return attention.length ? 1 : 0;
+  }
+
   const next = [];
   if (!agents.length) next.push('No agent found. Install Claude Code or Codex, then run `ratified init` again.');
   if (ops.some((op) => op.agent === 'codex')) next.push('Codex skips a new hook until you trust it. Open Codex, run /hooks and trust the workflow gate.');
@@ -432,10 +440,15 @@ function checkAutomations(report) {
 }
 
 function doctor() {
-  let failed = false;
+  const c = style(color);
+  let problems = 0;
   const report = (ok, text, fix) => {
-    failed ||= !ok;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}${ok || !fix ? '' : `: ${fix}`}`);
+    if (!ok) problems += 1;
+    console.log(`${ok ? c.green('ok  ') : c.red('FAIL')} ${text}${ok || !fix ? '' : `: ${fix}`}`);
+  };
+  const finish = () => {
+    console.log(`\n${problems ? c.red(`${problems} problem${problems > 1 ? 's' : ''}`) : c.green('No problems')}`);
+    return problems ? 1 : 0;
   };
   report(true, `python3 ${requirePython()}`);
   report(onPath('git'), 'git on PATH');
@@ -444,7 +457,7 @@ function doctor() {
   if (isCheckout()) report(true, '~/.ratified is a Git checkout');
   else if (!existsSync(RECORD)) {
     report(false, '~/.ratified is not installed', 'run `ratified init`');
-    return 1;
+    return finish();
   } else {
     const { version, hashes, pending } = readRecord();
     // Files of an agent that is gone, or whose config folder moved, are not missing.
@@ -486,7 +499,7 @@ function doctor() {
   for (const name of roleAgents) {
     report(onPath(name === 'antigravity' ? 'agy' : name), `${name} on PATH (roles.toml uses it)`, 'install it, or change the role in roles.local.toml');
   }
-  return failed ? 1 : 0;
+  return finish();
 }
 
 /** The installed script does the work, because the automations it creates run the installed due.py. */
@@ -498,6 +511,7 @@ function automations(names, { workspace, 'dry-run': dryRun }) {
   return spawnSync('python3', args, { stdio: 'inherit' }).status ?? 1;
 }
 
+const COMMANDS = ['init', 'update', 'doctor', 'automations', 'demo'];
 const USAGE = `Usage:
   ratified init [--host <name>] [--dry-run] [--force]   install, or repair an install
   ratified update [--dry-run] [--force]                 copy this version over an older install
@@ -527,8 +541,12 @@ function main() {
   const [command, ...extra] = positionals;
   if (values.version) return console.log(VERSION);
   if (values.help) return console.log(USAGE);
+  if (command !== undefined && !COMMANDS.includes(command)) {
+    console.error(`ratified: unknown command "${command}". Commands: ${COMMANDS.join(', ')}. For help: \`ratified --help\``);
+    return 2;
+  }
   const demoOnly = (values.fast || values.keep) && command !== 'demo';
-  if ((extra.length && command !== 'automations') || !['init', 'update', 'doctor', 'automations', 'demo'].includes(command) || demoOnly
+  if ((extra.length && command !== 'automations') || command === undefined || demoOnly
       || (values.workspace !== undefined && command !== 'automations')
       || (values.host !== undefined && command !== 'init')) {
     console.error(USAGE);
@@ -536,8 +554,7 @@ function main() {
   }
   if (process.platform === 'win32') throw new Stop('Windows is not supported directly. Run this inside WSL');
   if (command === 'demo') {
-    const live = process.stdout.isTTY && !process.env.CI;
-    return demo({ pause: live && !values.fast ? 400 : 0, keep: values.keep, color: live && !process.env.NO_COLOR });
+    return demo({ pause: live && !values.fast ? 400 : 0, keep: values.keep, color });
   }
   if (command === 'automations') return automations(extra, values);
   return command === 'doctor' ? doctor() : sync(command, values);

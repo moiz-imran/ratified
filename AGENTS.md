@@ -68,7 +68,7 @@ Install the linter with `pip install ruff==0.17.6`. The version must match `requ
 - Keep private data out. Never commit ticket folders, evidence archives, `outcomes.csv`, real client names or anything the `.gitignore` excludes.
 - Keep `bin/gates.toml` and `bin/checks.toml` as generic examples (`your-org`, `billing-service`). Do not put real repos or origins in them.
 - Some scripts read or write `~/.ratified` (`review-gate.py` `ROOT`, `outcomes.py` `COMBINED`). That path may point to a different checkout. Do not run `review-gate.py archive` or `outcomes.py` against it unless the owner asks.
-- Never run `cli/index.mjs init` or `update` against your real home folder to test it. Set `HOME` to a temporary folder, as `cli/test.mjs` does.
+- Never run `cli/index.mjs init` or `update` against your real home folder to test it. Set `HOME` to a temporary folder and unset `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, as `cli/test.mjs` does. Orca sets `CLAUDE_CONFIG_DIR`, and the installer writes to the folder it names.
 - release-please owns the version in `package.json`, `.release-please-manifest.json` and `CHANGELOG.md`. Do not change them by hand.
 - The owner commits, pushes and publishes. Do not push, open PRs or change GitHub Pages unless asked.
 

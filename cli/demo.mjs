@@ -58,7 +58,7 @@ const CODE = {
 const FINDING = { id: 'F1', severity: 'Blocking', file: 'invoice.py:3',
   summary: 'A discount larger than the order makes the total negative.', requirement: false };
 
-function style(enabled) {
+export function style(enabled) {
   const paint = (code) => (text) => (enabled ? `\x1b[${code}m${text}\x1b[0m` : text);
   return { bold: paint('1'), dim: paint('2'), red: paint('31'), green: paint('32'), yellow: paint('33'), cyan: paint('36') };
 }
