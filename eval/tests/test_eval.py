@@ -317,7 +317,7 @@ class EvalTests(unittest.TestCase):
             self.assertEqual((local[r]['agent'], local[r]['model'], local[r]['effort']), ('antigravity', 'neon', ''))
         self.assertNotIn('agent', local['reviewer'])
         checks = load_toml(home / '.ratified' / 'bin' / 'checks.toml')
-        self.assertEqual(checks[case['id']], case['checks'])
+        self.assertEqual({k: v for k, v in checks[case['id']].items() if k != 'one_test'}, case['checks'])
         ticket = load_toml(home / '.ratified' / 'bin' / 'gates.toml')['ticket']  # archive() leaves real tickets alone
         self.assertTrue(re.match(ticket, 'EVAL-12') and not re.match(ticket, 'PROJ-123'), ticket)
 

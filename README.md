@@ -63,6 +63,8 @@ Use it when the work is big enough to justify the handoffs: real decisions, seve
 |---|---|
 | `review-gate.py` | The PreToolUse hook: blocks pushes and PR creation without a CLEAN receipt, full test-suite runs, and review briefs until `ticket.py ready` passes. Also writes receipts, the review page (`guide`) and the evidence archive. |
 | `checks.py` | Runs a repo's lint, type check and the unit tests that touch the change (from `checks.toml`), marks each failure NEW or BASELINE against the base, and writes the receipt. |
+| `examples.py` | `prove` runs the test for each ticket example on the base commit and on the current code, so a test that passes without the change is refused. |
+| `run_unittest.py` | Runs one `unittest` test and writes the JUnit report `examples.py` reads. |
 | `round.py` | Saves a review round's snapshot, baseline diff and repair diff; verifies a later tree still matches. |
 | `ticket.py` | `status` (where the ticket is, from files rather than memory), `ready` (the gate before a review), `recurring` (findings that survive repairs, and files cited by Blocking findings in two rounds in a row). |
 | `pipeline.py` | `next` decides a ticket's next phase from its scratch folder, writes the brief and prints the command that starts it, with the agent and model from `roles.toml`. `status` prints every open ticket's phase as JSON. |
@@ -119,6 +121,18 @@ Then finish by hand:
 
 To move to a newer version, run `npx ratified@latest update`. It keeps any file you edited and tells you about it. `--force` replaces those files after it saves a copy of each.
 
+**After an update that adds `examples.py`:** new tickets need one more line per repo in `bin/checks.local.toml`, or `ticket.py ready` refuses the first review round. Add the line for the repo's test runner under its section:
+
+```toml
+[your-repo]
+one_test = "{python} -m pytest -q -p no:cacheprovider {test} --junitxml={report}"                       # pytest
+one_test = "npx vitest run {file} -t {name} --reporter=junit --outputFile={report}"                     # vitest
+one_test = "python3 {bin}/run_unittest.py {test} {report}"                                              # unittest
+one_test_opt_out = "<reason>"   # a runner that can't write JUnit XML; reviewers are told nothing was proven
+```
+
+Keep only one of the four. Tickets that are already in progress carry on without it.
+
 If you set this workflow up by hand in `~/agent-workflow` before, move that folder to `~/.ratified`. Then change the old path in your hooks and instructions files. `init` reports the files that still name it.
 
 ### Set it up by hand
@@ -140,7 +154,7 @@ Use this route to work from a Git checkout. `ratified` refuses to write into one
    python3 -I ~/.ratified/bin/review-gate.py test
    ```
 6. **Choose the gated repos** in `bin/gates.local.toml`, which extends [`bin/gates.toml`](bin/gates.toml). Every repo with an origin is gated by default. Add personal repos to `ignore_origins` or `ignore_paths`, or set `gate_origins` to gate only your organisations (`github.com/your-org/*`).
-7. **Describe each repo's checks** in `bin/checks.local.toml`, in the format of [`bin/checks.toml`](bin/checks.toml): lint, type check and a unit-test command that takes `{tests}` or `{changed}`.
+7. **Describe each repo's checks** in `bin/checks.local.toml`, in the format of [`bin/checks.toml`](bin/checks.toml): lint, type check and a unit-test command that takes `{tests}` or `{changed}`. Add `one_test`, the command that runs one named test and writes a JUnit report. `examples.py` uses it to show that each example's test fails without the change.
 8. **Pick a route for child agents** from [`docs/hosts.md`](docs/hosts.md): the Codex plugin or `codex exec` in plain Claude Code, or your orchestrator app's own delegation.
 9. **Optional, per client:** copy [`clients/example/review.md`](clients/example/review.md) to `clients/<origin owner>/review.md`. Without one, reviews use the generic rubric and the baselines in `standards/`.
 
@@ -150,7 +164,7 @@ Ask your orchestrator for something real in a gated repo, for example: *"ABC-12:
 
 1. A planner brief that says read-only, then `map.md` and `spec.md` in `/tmp/ABC-12/`, with any open questions marked `NEEDS_DECISION`.
 2. The orchestrator asking you, or recording, `D1` in `decisions.md`, and a plan review before coding.
-3. A builder child writing the code, and `checks.py` passing on that tree.
+3. A builder child writing the code and a test for each example in the spec, then `checks.py` passing and `examples.py prove` accepting each test.
 4. `ticket.py ready` returning `READY`, then a reviewer and its verdict, recorded by `pipeline.py record-review` in the ledger with a status.
 5. Findings going back to the builder, a delta review if a repair is large, and a final full review returning `CLEAN`.
 6. `git push` refused until then; `review-gate.py guide --ticket ABC-12` opening the review page.

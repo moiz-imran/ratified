@@ -116,10 +116,13 @@ def run_line(line):
     return sh([os.path.expanduser(a) for a in shlex.split(line)])
 
 
+NO_EXAMPLES = "Examples: none. Exempt: the fake builder writes no tests\n"
+
+
 def planner(brief):
     folder = Path("/tmp", field(brief, "Ticket"))
     (folder / "map.md").write_text("- The fake planner read the checkout.\n")
-    (folder / "spec.md").write_text("Implement SPEC.md without extra behavior.\n")
+    (folder / "spec.md").write_text("Implement SPEC.md without extra behavior.\n" + NO_EXAMPLES)
     print(json.dumps({"event": "init", "init": {"conversation_id": "fake-conv"}}))
     print(json.dumps({"event": "result", "result": {"conversation_id": "fake-conv", "status": "SUCCESS",
                                                     "response": "Wrote map.md and spec.md.", "num_turns": 2,
@@ -137,14 +140,16 @@ def orchestrator(ticket, mode, cfg, single=False, text="", full=False, resumed=F
     if not (Path("/tmp", ticket) / "ticket.md").exists():  # pipeline.py next stops until the ticket text is saved
         Path("/tmp", ticket, "ticket.md").write_text(text)
     if not full and not (Path("/tmp", ticket) / "design.md").exists():  # a --small ticket needs it before its first build
-        Path("/tmp", ticket, "design.md").write_text(cfg.get("design", "No ties to existing code") + "\n")
+        Path("/tmp", ticket, "design.md").write_text(cfg.get("design", "No ties to existing code") + "\n" + NO_EXAMPLES)
+        with open(f"/tmp/{ticket}/decisions.md", "a") as f:
+            f.write("- Exempt all: Approved by user 2026-12-31\n")
     for _ in range(8):
         p = subprocess.run([*pipeline, "next", "--ticket", ticket], capture_output=True, text=True, check=False)
         lines = p.stdout.splitlines()
         if p.returncode == 3:
             break
         if p.returncode == 2 and full and "plan-review" in lines[0]:  # the Agent-tool plan review, done in place
-            Path("/tmp", ticket, "plan-review.md").write_text("No gaps found.\n")
+            Path("/tmp", ticket, "plan-review.md").write_text("No gaps found.\nExempt all: OK\n")
             continue
         if p.returncode != 0:
             sys.exit(f"fake orchestrator: pipeline stopped:\n{p.stdout}{p.stderr}")

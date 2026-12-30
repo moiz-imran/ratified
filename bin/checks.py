@@ -241,6 +241,8 @@ def main():
     name = repo_name(repo)
     cmds = dict(load_toml(a.config).get(name) or {})
     test_root = cmds.pop("test_root", "tests")
+    for key in ("one_test", "one_test_opt_out"):  # examples.py reads these; they are not checks
+        cmds.pop(key, None)
     all_configured = sorted(cmds.keys())
     if not cmds:
         sys.exit(f"no checks configured for {name} in {a.config}")

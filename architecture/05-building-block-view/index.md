@@ -21,6 +21,7 @@ flowchart TB
     ticket[ticket.py]
     round[round.py]
     checks[checks.py]
+    examples[examples.py]
     outcomes[outcomes.py]
   end
   gate[review-gate.py]
@@ -33,10 +34,14 @@ flowchart TB
   gate --> ticket
   gate --> round
   ticket --> round
+  ticket --> examples
+  pipeline --> examples
+  examples --> checks
   roles --> pipeline
   host --> pipeline
   gates --> gate
   checkscfg --> checks
+  checkscfg --> examples
   cli -. installs .-> instr
   cli -. installs .-> pipe
   eval -. runs .-> pipe
@@ -50,6 +55,7 @@ flowchart TB
 | `ticket.py` | The orchestrator's read of a ticket from its scratch folder: `status`, the `ready` gate before a review and `recurring` findings. | ratified:bin/ticket.py:2-23 |
 | `round.py` | Saves each review round as a tree hash, the baseline diff and the repair diff, and flags integrity concerns such as added test skips. | ratified:bin/round.py:2-17 |
 | `checks.py` | Runs a repo's lint, type check and selected unit tests, compares failures with the base commit and writes the checks receipt. | ratified:bin/checks.py:2-15 |
+| `examples.py` | Runs the test for each ticket example on the base commit and on the current code, and keeps the results. `ready` refuses an example with no accepted result. | `bin/examples.py` (newer than the pinned commit) |
 | `outcomes.py` | Appends one validated row per review round or human review, and reports across tickets. | ratified:bin/outcomes.py:2-18 |
 | `review-gate.py` | The PreToolUse hook (push, full-pytest and review-brief gates) plus the `receipt`, `archive` and `guide` commands. | ratified:bin/review-gate.py:2-29 |
 | Investigation helpers | Tools the planner and builder run: writers and readers of a stored field, failure modes of an external call, before and after runs over fixed inputs, rubric probes on past snapshots and token use per ticket. | ratified:bin/fieldrefs.py:2-11, ratified:bin/raises.py:2-10, ratified:bin/corpus-diff.py:2-11, ratified:bin/probe.py:2-12, ratified:bin/usage.py:2-5 |
@@ -104,6 +110,8 @@ All ticket state is files in `/tmp/<ticket>/`. The table lists the files the scr
 | `decisions.md` | The orchestrator | `plan` (Ask answers, `Resolved`, `Repeat`), `ticket.py` (round cap, real run), `guide` |
 | `checks/<repo>-result.json` | `checks.py` | `round.py save`, `ticket.py` |
 | `<repo>-round-<n>.tree`, `<repo>-baseline.diff`, `<repo>-round-<n>.diff`, `<repo>-integrity.md` | `round.py save` | `pipeline.py`, `ticket.py`, reviewers |
+| `<repo>-example-tests.md` | The builder | `examples.py`, reviewers through the brief |
+| `checks/<repo>-examples.json` | `examples.py prove` | `ticket.py ready`, `pipeline.py` |
 | `<repo>-failure-modes.md`, `real-run.md` | The builder | `ticket.py ready` |
 | `briefs/*.md`, `<repo>-round-<n>-expected.json` | `pipeline.py next` | Workers; `record-review` checks the verdict against the expected identity |
 | `<repo>-round-<n>-verdict.json`, `review-guide.json` | The reviewer | `record-review`, `guide` |

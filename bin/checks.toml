@@ -7,14 +7,23 @@
 # Commands run without a shell: no pipes or &&; wrap those in a repo script.
 # {tests} selection follows Python imports. A non-Python repo (no .venv needed when no command uses
 # {python}) gives its own scoped test command, e.g. unit = "npx vitest related --run {changed}".
+#
+# one_test is not a check: examples.py runs it to prove that each example's test fails without the change.
+# It runs one named test and writes a JUnit XML report. Placeholders: {python}, {test} (the whole ID),
+# {file}, {name} (the describe and test names as a regex, for vitest -t), {report}, {bin} (this folder).
+# For unittest: one_test = "python3 {bin}/run_unittest.py {test} {report}"
+# A runner that can't write JUnit XML opts out: one_test_opt_out = "<reason>". Reviewers are then told that
+# nothing was proven.
 
 [billing-service]   # a Python service
 lint = "{python} -m ruff check -q src/ tests/"
 typecheck = "{python} -m mypy src tests"
 test_root = "tests/unit"
 unit = "{python} -m pytest -q -p no:cacheprovider -rfE {tests}"
+one_test = "{python} -m pytest -q -p no:cacheprovider {test} --junitxml={report}"
 
 [billing-web]   # a TypeScript frontend
 lint = "npm run -s lint"
 typecheck = "npm run -s typecheck -- --pretty false"
 unit = "npx vitest related --run {changed}"
+one_test = "npx vitest run {file} -t {name} --reporter=junit --outputFile={report}"

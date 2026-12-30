@@ -36,6 +36,8 @@
 | Release pick | A commit that makes the same change as one already on `origin/main`. |
 | Integrity observations | `round.py` notes on changes that can make checks pass without the code being right, such as an added test skip. |
 | Failure modes file | `<repo>-failure-modes.md`: the builder's list of new inputs and write paths, and how each handles bad input, partial failure and replays. |
+| Example | A line `E1`, `E2` and so on in `spec.md` or `design.md`: a starting state, the expected result and the ticket sentence it comes from. |
+| PROVEN | An example's test has an assertion that fails on the base commit, and it passes on the current code. It does not mean the example is right. |
 | Real run | `real-run.md`: the record of one run where the change really runs, before the final review. |
 | Override | A logged skip of a gate with the owner's reason: `REVIEW_GATE_SKIP`, `PYTEST_GATE_SKIP` or `Gate skip:`. |
 | Review guide | `review-guide.json`: the reviewer's reading order and notes, which `guide` turns into `review.html` and `pr.md`. |

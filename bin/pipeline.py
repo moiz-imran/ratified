@@ -15,7 +15,8 @@ Orca's `orca agent models` catalog; next checks the role it is about to launch w
 
 init writes /tmp/<ticket>/pipeline.json. The orchestrator saves the ticket text as /tmp/<ticket>/ticket.md:
 next prints STOP until it exists, and every brief points to it. A --small ticket also STOPs before its
-first build until the orchestrator writes design.md. Any ticket STOPs before its first build while
+first build until the orchestrator writes design.md. A new ticket STOPs before its first build until
+spec.md (or design.md) has well-formed examples and approved exemptions (examples.py). Any ticket STOPs before its first build while
 design.md, map.md, spec.md or plan-review.md has (or once had: pipeline.json keeps it) an 'Ask <n>' line that decisions.md doesn't answer
 with '- Ask <n>: <answer>. Approved by user <date>'. next reads the scratch folder (map.md, spec.md, plan-review.md,
 decisions.md, ledgers, outcomes.csv, checks receipts, saved rounds), prints the phase and why,
@@ -52,6 +53,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import ticket as T
 from checks import load_toml
+
+import examples as EX
 
 RECEIPTS = Path("/tmp").resolve() / "agent-review-receipts"  # review-gate.py writes these
 OVERRIDES = Path.home() / ".ratified" / "gate-overrides.log"  # review-gate.py logs each approved skip here
@@ -172,6 +175,15 @@ def check_models(roles=ROLES, host=HOST, runner=None):
 
 # The design check and the planner both list how a new step combines with existing steps on the same input.
 COMBINE = "For each existing step that works on the same input as a new step (such as an existing strip or normalisation), say whether the ticket settles how they combine: which runs first, and whether both apply. For each one it settles, quote the ticket sentence. A quote settles it only when it names that step or its output: a general word such as 'normalisation' does not say whether a strip is part of it. When no quote settles it, write '- Ask <n>: <question>' with options and a recommendation. "
+EXAMPLES = ("Add an Examples section: 3 to 8 lines, at least one for each behaviour the ticket asks for, in the form "
+            "'- E1: <input or starting state> -> <expected result>. Ticket: \"<the sentence it comes from>\"'. With several "
+            "repos or slices, tag each line: '- E1 [<repo>/<slice>]: …'. When no ticket sentence settles a result, write "
+            "'- Ask <n>: <question>' and never invent the result; once answered, the example cites 'Ask <n>'. When the behaviour "
+            "must stay the same, so no test can fail on the base, end the line with 'Exempt: <reason>'. For a pure refactor write "
+            "'Examples: none. Exempt: <reason>' instead. ")
+EXAMPLE_TESTS = ("Turn each example in {source} that is due now ({ids}) into one test, and record it as '- E1: <test ID>' in "
+                 "{folder}/{name}-example-tests.md. Never change an expected result: when one looks wrong, stop with "
+                 "NEEDS_DECISION. Then run python3 -I ~/.ratified/bin/examples.py prove --ticket {ticket} --repo {repo}. ")
 PLAYBOOK = "~/.ratified/ticket-workflow.md"
 READ_ALL = f"Read {PLAYBOOK} first and follow your role in it."
 # Builders and planners read only their sections: the rest of the playbook is the orchestrator's.
@@ -389,11 +401,11 @@ def plan(ticket, folder, s, final, write=True):
              f"(under 15 KB), {folder}/map-fieldrefs.md (fieldrefs.py checklist for every stored field changed, every "
              f"row marked writer/reader/not relevant) and {folder}/spec.md (under 15 KB) using any downloaded design "
              f"docs in {folder} and {folder}/decisions.md. spec.md holds target behaviour, frozen data/API/event "
-             "contracts, error/retry/idempotency handling and—when one repo's planned change is large (>10 files, "
+             "contracts, error/retry/idempotency handling, an Examples section and—when one repo's planned change is large (>10 files, "
              ">500 lines, or distinct schema/logic/rollout layers)—an ordered dependent slice plan where each slice "
              "compiles and passes checks.py on its own. End map.md (and call out in spec.md) with NEEDS_DECISION "
              "items only for consequential product, contract, security, migration or scope questions; follow existing "
-             "codebase conventions for minor reversible UI copy, labels and layout. In spec.md, " + COMBINE)]
+             "codebase conventions for minor reversible UI copy, labels and layout. " + EXAMPLES + "In spec.md, " + COMBINE)]
     if m.exists() or (folder / "spec.md").exists():
         if unmarked := T.unmarked_rows(folder):
             return 2, "map", f"{unmarked} fieldrefs rows are unmarked; send them back to the planner", None, []
@@ -402,14 +414,16 @@ def plan(ticket, folder, s, final, write=True):
                 "run the plan review (playbook, Before coding step 3) against spec.md with a fresh subagent, "
                 "save plan-review.md, resolve any NEEDS_DECISION items in decisions.md, update spec.md, and confirm "
                 "any slice split with the user. The reviewer checks each combination row in spec.md: a row whose quote "
-                "does not name the existing step becomes a question. The reviewer writes each question for the user "
+                "does not name the existing step becomes a question. It checks that each quote in the Examples section supports its expected "
+                "result and that no ticket requirement lacks an example, and writes 'Exempt <IDs>: OK' for each exemption "
+                "whose reason holds. The reviewer writes each question for the user "
                 "as '- Ask <n>: <question>', numbered after the Ask lines in spec.md"), None, []
     b = builders(s)
     if s["small"] and not b and not (folder / "design.md").exists():  # small tickets skip spec.md, so check the design here
         return 2, "design", (f"no design.md: before the build, write {folder}/design.md. For each new step the ticket ties "
                              "to existing code (\"after\", \"on top of\", \"the same as\"), name that code (path:line), the form of "
                              "its output, and whether the new step can work on it. When it can't, record the plan in decisions.md "
-                             "or return NEEDS_DECISION. " + COMBINE + "Write 'No ties to existing code' when there are none."), None, []
+                             "or return NEEDS_DECISION. " + EXAMPLES + COMBINE + "Write 'No ties to existing code' when there are none."), None, []
     # A combination the ticket leaves open goes to the user before the build, not to repeated review rounds.
     dec = folder / "decisions.md"
     answered = T.approved_lines(dec.read_text(), "- Ask ") if dec.exists() else []
@@ -428,6 +442,8 @@ def plan(ticket, folder, s, final, write=True):
                           "with its options and recommendation. Record an answer only for an Ask the user's reply names: "
                           "a general 'Approved' does not answer an Ask it doesn't name, so ask that one again. Then add "
                           f"'- Ask <n>: <answer>. Approved by user <date>' to {dec}"), None, []
+    if not b and (bad := EX.plan_problems(folder, s)):
+        return 2, "examples", f"fix the examples in {EX.source(folder)} before the build: {'; '.join(bad)}", None, []
     states = {r: last_status(folder, r) for r in s["repos"]}
     todo = [r for r in s["repos"] if not repo_done(folder, r, states[r], s)]
     if not todo and all(pushed(r) for r in s["repos"]):
@@ -455,6 +471,7 @@ def plan(ticket, folder, s, final, write=True):
           f"Base: {eff_base}", *([f"Slice: {cur_slice} ({all_s.index(cur_slice) + 1}/{len(all_s)})"] if cur_slice else []),
           *h[len(s["repos"]) + 2:]]
     if r not in b and not in_integration:
+        ids = ", ".join(e.id for e, _ in EX.due(folder, s, r)) if EX.enforced(folder, s) else ""
         slice_msg = (
             f"Implement ONLY slice '{cur_slice}' ({all_s.index(cur_slice) + 1}/{len(all_s)}) of {name} per spec.md, "
             f"map.md and decisions.md. Do not start later slices. Use --base {eff_base} for checks.py and round.py save. "
@@ -473,6 +490,7 @@ def plan(ticket, folder, s, final, write=True):
             "Keep what shared helpers return to their existing callers. When the change needs new behaviour, add new code "
             "next to the helper. " + CLIENT_RULES + " " + DOCS_SWEEP +
             f"Before the first review, write {folder}/{name}-failure-modes.md (playbook: After implementing). "
+            + (EXAMPLE_TESTS.format(source=EX.source(folder), ids=ids, folder=folder, name=name, ticket=ticket, repo=r) if ids else "") +
             "Before you report: checks.py run, round.py save, ticket.py ready for your checkout. "
             "Return the ready output, or NEEDS_DECISION items; never decide scope yourself."]
 
@@ -490,12 +508,13 @@ def plan(ticket, folder, s, final, write=True):
             f"the contract comes from instead. Then add '- Resolved r{n}: <how>' to {dec} to rerun the review"
             if st == "INCOMPLETE" else ""), None, []
     _, tree, saved, problems = T.code_state(folder, r)
+    problems += EX.problems(folder, r, tree)
     repair_ready = bool(saved) and max(saved) > n and saved[max(saved)] == tree and not problems
     if st == "FINDINGS" and not repair_ready:
         if r not in b:
             return 0, "build", f"{name} integration review had findings and needs a builder", f"build-{name}-fix", reading(hr, "builder") + [
                 (f"Role: builder for integration repair in {name}. Fix round {n} findings in {folder}/{name}-review-ledger.md, "
-                 "run checks.py, round.py save and ticket.py ready.")]
+                 "run checks.py, examples.py prove, round.py save and ticket.py ready.")]
         ledger = folder / f"{name}-review-ledger.md"
         opened = T.open_findings(ledger.read_text()) if ledger.exists() else []
         lines = reading(hr, "builder") + [
@@ -508,7 +527,7 @@ def plan(ticket, folder, s, final, write=True):
             ("Fix each finding's whole kind of bug, not only the reported case. Search the change for the same pattern, "
              "input shape or edge. Fix every instance and add a test for each one. List them in the repair note, and add "
              f"each new failure mode to {folder}/{name}-failure-modes.md. " + DOCS_SWEEP + "List the doc files you fixed in the repair note."),
-            "Follow the playbook's Repairing section (checks.py, save the repair diff, round.py save, ticket.py ready)."]
+            "Follow the playbook's Repairing section (checks.py, examples.py prove, save the repair diff, round.py save, ticket.py ready)."]
         p = brief(folder, f"repair-{name}-r{n}", lines) if write else folder / "briefs" / f"repair-{name}-r{n}.md"
         return 0, "repair", f"{name} round {n} has findings", None, [
             HOST["send"].format(worker=b[r], subject=f"{ticket} repair r{n}", brief=p)]
@@ -553,6 +572,7 @@ def plan(ticket, folder, s, final, write=True):
         *([(f"Round {rnd} of at most {T.ROUND_CAP}: a new finding in code no repair touched is required only when "
            "Blocking. Report any other new finding there as Minor.")] if rnd >= LATE_ROUND else []),
         *([f"Integrity observations: {notes}. Each entry is a lead to judge, not a finding."] if notes.exists() else []),
+        *EX.brief(folder, s, r),
         f"Role: independent read-only reviewer for round {rnd} ({review_type}) of {name}. " + scope_note
         + "Review only the Checkout under the review-loop skill rules and the client add-on rubric (~/.ratified/clients/<owner>/review.md). "
         "Read Related repos only for contract context. Never edit any repo.",
@@ -935,8 +955,11 @@ def main():
         if not (a.base and a.repo):
             ap.error("init needs --base and --repo")
         folder.mkdir(exist_ok=True)
+        # "examples" turns on the example gate. A ticket that started before the gate existed never gets it.
+        new = load(folder).get("examples") if f.exists() else not list(folder.glob("*-round-*.tree"))
         f.write_text(json.dumps({"base": a.base, "repos": [str(Path(r).resolve()) for r in a.repo],
-                                 "related": [str(Path(r).resolve()) for r in a.related], "small": a.small}, indent=1))
+                                 "related": [str(Path(r).resolve()) for r in a.related], "small": a.small,
+                                 **({"examples": True} if new else {})}, indent=1))
         print(f"wrote {f}")
         return 0
     s = load(folder)

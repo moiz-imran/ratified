@@ -11,6 +11,7 @@ The design lines up with Anthropic's guide [Building multi-agent systems: when a
 | [Hand off through files, not summaries](#hand-off-through-files-not-summaries) | Agents read the source of a fact, not a retelling. | [`docs/scratch-files.md`](scratch-files.md) |
 | [The reviewer sees only the snapshot](#the-reviewer-sees-only-the-snapshot) | A fresh read-only reviewer each round, on the pinned code and the criteria. | [`skills/review-loop/SKILL.md`](../skills/review-loop/SKILL.md) |
 | [CLEAN is enforced in code](#clean-is-enforced-in-code) | Scripts refuse a verdict that skips earlier findings or covers other code. | `bin/pipeline.py`, `bin/review-gate.py` |
+| [Tests are proven against the ticket's examples](#tests-are-proven-against-the-tickets-examples) | The planner writes the expected results. A script shows that each test fails without the change. | `bin/examples.py` |
 | [Touched tests locally, the full suite in CI](#touched-tests-locally-the-full-suite-in-ci) | Every round runs the tests the change touches. CI runs everything. | `bin/checks.py` |
 | [Cost is capped by rules](#cost-is-capped-by-rules) | Scripts decide how much review a repair gets. | [ADR-0006](../architecture/09-architecture-decisions/0006-delta-review-by-repair-size.md) |
 
@@ -55,6 +56,17 @@ The common failure of any checker is calling the work done too early. A prompt t
 - `ticket.py ready` refuses the final review without a record of one real run (`real-run.md`), or a decision that says why none is possible.
 
 The reviewer is held to the other side too: a Blocking or Should-fix finding needs a trigger from real data, a contract or a normal run, so the loop doesn't grow on made-up inputs.
+
+## Tests are proven against the ticket's examples
+
+The builder writes both the code and its tests, so the tests can agree with a misreading of the ticket. Two steps limit that:
+
+- **Someone else writes the expected results.** The planner writes examples in `spec.md`, each with the ticket sentence it comes from, and the plan review checks each quote. The builder turns them into tests and may not change a result.
+- **A script runs each test without the change.** `examples.py prove` runs the example's test on the base commit and on the current code. A test that also passes on the base can't detect the change, so `ticket.py ready` refuses the round.
+
+What `PROVEN` shows: an assertion in the test fails without the change and passes with it. What it doesn't show: that the example is right, that the test checks the example's result, or that other inputs work. The plan review judges the example, and the reviewer compares it with the test. When the base stops for another reason, such as a missing function or a thrown error, the result says so and doesn't count as proof.
+
+This isn't test-driven development. The builder writes code and tests in any order, and the script runs once before a round. It adds no agent and no review round.
 
 ## Touched tests locally, the full suite in CI
 

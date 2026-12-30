@@ -6,4 +6,7 @@ Read: `ticket.md`, `map.md`, `map-fieldrefs.md`, `spec.md`, `decisions.md` and t
 - Combinations: both quotes name the existing step. Ask 1 and Ask 2 are the only open ones.
 - **D2 works against the ticket.** The ticket says followers "get too many notifications". D2 keeps a notification for every formatting change, which is today's behaviour (`edit.ts:9`). Ask the user again.
 - Failure modes: none without planned handling.
+- Examples: each quote supports its result, and each ticket sentence has an example. E3 follows the answer to Ask 2.
 - Slices: one is enough.
+
+Exempt E1: OK

@@ -134,6 +134,7 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
     await row('builder', what);
     py('checks.py', 'run', '--repo', repo, '--ticket', ticket);
     await row('checks', `unit tests ${c.green('PASS')}`);
+    py('examples.py', 'prove', '--ticket', ticket, '--repo', repo);
     py('round.py', 'save', '--ticket', ticket, '--round', String(round), '--repo', repo, ...(round === 1 ? ['--base', 'base'] : []));
     py('ticket.py', 'ready', '--ticket', ticket, '--repo', repo); // the check a real review brief must pass
     const tree = readFileSync(join(SCRATCH, ticket, `${REPO}-round-${round}.tree`), 'utf8').split(/\s/)[0];
@@ -174,7 +175,8 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
         filter: (src) => !/\.local\.toml$|__pycache__|\/test_[^/]*\.py$/.test(src) });
     }
     writeFileSync(join(bin, 'gates.local.toml'), "ticket = '^DEMO-\\d+$'\n");
-    writeFileSync(join(bin, 'checks.local.toml'), `[${REPO}]\nunit = "python3 -I -B -m unittest -q"\n`);
+    writeFileSync(join(bin, 'checks.local.toml'), `[${REPO}]\nunit = "python3 -I -B -m unittest -q"\n`
+      + 'one_test = "python3 {bin}/run_unittest.py {test} {report}"\n');
 
     run('git', ['init', '-q', '--bare', '-b', 'main', origin], { cwd: work });
     run('git', ['init', '-q', '-b', 'main', repo], { cwd: work });
@@ -192,7 +194,9 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
     renameSync(staging, join(SCRATCH, ticket));
     py('pipeline.py', 'init', '--ticket', ticket, '--base', 'base', '--repo', repo, '--small');
     writeFileSync(join(SCRATCH, ticket, 'ticket.md'), 'Add an optional discount to invoice totals.\n');
-    writeFileSync(join(SCRATCH, ticket, 'design.md'), 'Add a discount argument to total() in invoice.py.\n');
+    writeFileSync(join(SCRATCH, ticket, 'design.md'), 'Add a discount argument to total() in invoice.py.\n\n## Examples\n'
+      + '- E1: one line of 2 x 5, discount 3 -> total 7. Ticket: "Add an optional discount to invoice totals."\n');
+    writeFileSync(join(SCRATCH, ticket, `${REPO}-example-tests.md`), '- E1: test_invoice.py::TotalTest::test_discount\n');
     writeFileSync(join(SCRATCH, ticket, `${REPO}-failure-modes.md`), '- The fake builder wrote fixed code.\n');
 
     await say(c.bold('ratified demo: the push gate, with fake agents'));

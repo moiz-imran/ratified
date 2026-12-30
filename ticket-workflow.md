@@ -46,6 +46,15 @@ One scratch directory per ticket, outside every repo: `/tmp/<ticket>/`. Never co
   - When no quote settles how they combine, write `- Ask <n>: <question>` with options and a recommendation. Do not choose for the user: each review round would find new bugs where the two steps meet.
   - When the step can't work on it, record the plan in `decisions.md` or return a `NEEDS_DECISION` item. Do not leave the choice to the builder.
   - Write `No ties to existing code` when the ticket has none.
+  - Add the ticket's **Examples** (below).
+- **Examples**: a section of `spec.md`, or of `design.md` for a small ticket.
+  - Write 3 to 8 lines, at least one for each behaviour the ticket asks for: `- E1: <input or starting state> -> <expected result>. Ticket: "<the sentence it comes from>"`.
+  - With several repos or slices, tag each line: `- E1 [<repo>/<slice>]: …`. An example tagged only with a repo is due with that repo's last slice.
+  - When no ticket sentence settles the result, write `- Ask <n>: <question>`. Never invent the result. Once the user answers, the example cites `Ask <n>`.
+  - When a behaviour must stay the same, no test can fail on the base. End that line with `Exempt: <reason>`. A pure refactor writes one line instead: `Examples: none. Exempt: <reason>`.
+  - An exemption counts once it is approved. On a full ticket the plan review writes `Exempt E2, E3: OK` in `plan-review.md`. On a small ticket the user approves, and `decisions.md` gets `- Exempt E2, E3: Approved by user <date>`. `Exempt all:` covers the whole ticket.
+  - `pipeline.py next` stops before the first build until the examples are well formed and each exemption is approved.
+  - A ticket that `pipeline.py init` created before this rule has no `"examples": true` in `pipeline.json`. It carries on without examples.
   - Otherwise it holds: pinned base SHAs; `path:line` evidence; current behaviour; a summary of the writers and readers of any stored data the ticket changes; options with a recommendation; exact check commands. It ends with the `NEEDS_DECISION` list.
   - `map.md` stays under 15 KB: every builder turn re-reads it.
   - **`map-fieldrefs.md`** holds the full writers and readers list (`path:line` each). It starts from `python3 -I ~/.ratified/bin/fieldrefs.py --field <camelName> --field <snake_name> <repo> [<repo> …]`, run for each stored field the ticket changes (both the camelCase and snake_case spellings) across every affected repo. The planner brief asks for it. Every row is marked writer, reader or not relevant, with a reason. A row listed as "too common" is checked by hand. Builders grep this file and don't read it whole.
@@ -56,7 +65,7 @@ One scratch directory per ticket, outside every repo: `/tmp/<ticket>/`. Never co
   - Before the first build, `pipeline.py next` stops while an `Ask <n>` line (with or without the leading `- `) in `design.md`, `map.md`, `spec.md` or `plan-review.md` has no answer. Ask the user each question. Record each answer in `decisions.md` as `- Ask <n>: <answer>. Approved by user <date>`.
   - Record an answer only for an Ask the user's reply names. A general "Approved" does not answer an Ask it doesn't name: ask that one again.
   - `pipeline.json` keeps every Ask once `pipeline.py next` sees it. Renaming or deleting the line does not clear it. Only an approved answer does.
-  - `spec.md` stays under 15 KB. It holds: target behaviour; frozen data, API and event contracts; error, retry and idempotency handling; and, when the change is large, an ordered slice plan.
+  - `spec.md` stays under 15 KB. It holds: target behaviour; frozen data, API and event contracts; error, retry and idempotency handling; the Examples section; and, when the change is large, an ordered slice plan.
   - **Slice split rule:** propose ordered dependent slices when one repo's planned change is large (more than ~10 files or ~500 lines, or mixing distinct layers such as schema/migration, core logic and feature-flag/config rollout). After `plan-review` confirms the slices, register them with `python3 -I ~/.ratified/bin/pipeline.py set --ticket <ticket> --repo <checkout> --slices <s1,s2,…>`. `pipeline.py` then runs each slice through its own build and review cycle against the previous slice's committed `CLEAN` SHA (`pipeline.py advance-slice --ticket <ticket> --repo <checkout>` after committing each `CLEAN` slice), followed by one final integration review against the original ticket base. Never build multiple slices before reviewing the first. All slices share the parent ticket's `map.md`, `decisions.md` and `spec.md`.
   - If a mid-ticket decision changes a contract, the orchestrator updates `spec.md` (and records why in `decisions.md`) before the next build or review round.
 - **`decisions.md`**: the orchestrator's binding decisions, `D1`, `D2`…, one per `NEEDS_DECISION` item. Review findings keep `F` numbers; briefs cite decisions by number.
@@ -85,7 +94,9 @@ Skip this section for a small ticket without a `map.md`. Write `design.md` (Scra
    - places where code could meet the written spec and decisions and still break the ticket's intent;
    - user-visible wording, labels, layout or data bindings that the ticket, `spec.md` and `decisions.md` leave open;
    - whether each proposed slice has a stable boundary contract and can compile and pass `checks.py` on its own;
-   - for each combination row in `spec.md`, whether its quote names the existing step. A row whose quote does not becomes a question.
+   - for each combination row in `spec.md`, whether its quote names the existing step. A row whose quote does not becomes a question;
+   - for each example, whether its quote supports the expected result, and whether any ticket requirement has no example;
+   - `Exempt <IDs>: OK` for each exemption whose reason holds.
 
    The reviewer writes each question for the user as `- Ask <n>: <question>`, numbered after the Ask lines in `spec.md`.
 4. Save the report as `/tmp/<ticket>/plan-review.md`. Update `spec.md`, `map.md` and `decisions.md` from it. Ask the user every open question and confirm any proposed slice split before the first builder starts, then start coding.
@@ -95,6 +106,15 @@ Run step 3 again before coding any decision that adds a new mechanism mid-ticket
 ## After implementing
 
 - Before the first review round, the builder writes `/tmp/<ticket>/<repo>-failure-modes.md`. It lists each new input, write path and event the change adds. For each one it says how the code handles malformed input, a partial failure and a replay or duplicate, and names the test for it. It uses the client add-on's standards and rubric (the reviewer's rules) as the checklist. `ticket.py ready` refuses a round without this file.
+- The builder turns each example into one test and records it in `/tmp/<ticket>/<repo>-example-tests.md` as `- E1: <test ID>`, for example `tests/test_x.py::test_name` or `src/x.test.ts > describe > test name`. It never changes an expected result. When one looks wrong, it stops with `NEEDS_DECISION`.
+- Then it runs `python3 -I ~/.ratified/bin/examples.py prove --ticket <ticket> --repo <checkout>`. The script runs each test on the base commit and on the current code, in temporary copies. The current code is the working tree, with uncommitted and untracked files but without git-ignored ones. `ticket.py ready` refuses the round until each due example has one of the first four results:
+  - `PROVEN`: an assertion in the test fails on the base, and the test passes now.
+  - `NEW_CODE`: the test can't run on the base because it needs a name or module this change adds. This is not proof.
+  - `FAILED_OTHER`: the test fails on the base for another reason, such as a thrown error or a failing hook. This is not proof. The reviewer judges it.
+  - `EXEMPT`: the exemption is approved. When the example has a test, it passes now.
+  - `PASSES_ON_BASE`, `FAILS_NOW`, `LOAD_ERROR` and `NOT_RUN` are refused. Fix the test, the code or the `one_test` command.
+- A result stays valid until the base, the test files, the `one_test` command or the example line changes. `checks.py` still covers the current code each round. `PROVEN` shows that the test detects the change. It does not show that the example is right: the plan review and the user judge that.
+- `one_test` in `checks.toml` is the command that runs one named test and writes a JUnit report. Without it, `ready` refuses and prints the line to add. A runner that can't write JUnit XML opts out with `one_test_opt_out = "<reason>"`, and the reviewer is told that nothing was proven.
 - Before every review round, including after a repair, the builder checks docs in one pass. It lists each behavior the change adds, changes or removes. It searches the repo's docs, runbooks, docstrings, comments and test names for each behavior. It fixes every stale description in that pass, not only the one a reviewer cited. The repair note lists the files it fixed.
 - Before every review round, including after a repair, run `python3 -I ~/.ratified/bin/checks.py run --repo <checkout> --ticket <ticket> --base <base>` and fix every `NEW` failure first. It runs lint, mypy and the unit tests that touch the change. Never run the full unit suite locally: CI runs it after the push. Then save the round (it refuses without a passing receipt for the current code) with `python3 -I ~/.ratified/bin/round.py save --ticket <ticket> --round <n> --repo <checkout> --base <base>` (`<n>` is one more than the last round `ticket.py status` shows) and run `python3 -I ~/.ratified/bin/ticket.py ready --ticket <ticket> --repo <checkout>`, with `--final` before the final review. Send the review only on `READY`. A hook runs the same check on every brief that names a `review_skills` entry and blocks it unless `ticket.py ready` passes, so a review brief carries `Ticket: <ticket>`, one `Checkout: <absolute path>` line per repo and, for the final review, `Final: yes`. For each repo in the add-on's related repos that the ticket reads but doesn't change, the brief also carries `Related: <absolute path>`. The same hook blocks full pytest runs in gated repos.
 - Delegate the independent read-only reviewer via `pipeline.py next`, then record its structured JSON verdict with `pipeline.py record-review`. Default to internal working-tree review (committed, staged, unstaged and relevant untracked changes). The reviewer owns review and tests under the rubrics the client add-on names and never edits the checkout. Required findings go back to the phase's builder (Repairs, below). Minor and Nit findings left by a `CLEAN` round stay visible in `review-guide.json` for the human reviewer. Substantive post-CLEAN edits reopen review. Trivial deltas keep `CLEAN` once `checks.py` passes (see Accepting and shipping). Nothing is published between local repairs.
@@ -127,7 +147,7 @@ Run step 3 again before coding any decision that adds a new mechanism mid-ticket
    - When the ticket covers the input, implement what the ticket says, even if the rule gets wider.
    - When the ticket excludes the input, make the new rule stricter.
    - When the ticket does not settle it, return a `NEEDS_DECISION` item. Do not choose the base behaviour without asking.
-4. Run `checks.py` (above); it picks the tests that touch the repair.
+4. Run `checks.py` (above); it picks the tests that touch the repair. Then run `examples.py prove` again. It reruns only the examples whose test, base or text changed.
 5. Save the repair diff and new round snapshot with `round.py save` (writes `/tmp/<ticket>/<repo>-round-<n>.diff`).
 6. Run `pipeline.py next` to launch the next review, then record its verdict with `pipeline.py record-review`.
 

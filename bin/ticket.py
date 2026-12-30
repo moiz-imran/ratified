@@ -15,6 +15,8 @@ ready:    the gate before a review is sent. Exit 1, listing each problem, unless
           gh can't answer); the round is not past ROUND_CAP for this repo, unless
           decisions.md has "Round cap <n>: Approved by user <date>" raising it to <n>.
           <repo>-failure-modes.md exists (the builder's self-check, playbook: After implementing).
+          every example that is due has a test and a current, accepted result from examples.py prove,
+          or an approved exemption (tickets that started before examples existed skip this).
           --final also needs real-run.md, or a decisions.md line starting "No real run:".
 recurring: findings raised in 3 or more rounds, and files cited by Blocking or CRITICAL
           lines in two rounds in a row. Should-fix lines and `triage:` lines don't count
@@ -472,6 +474,8 @@ def ready(a, folder):
         problems.append("no plan-review.md (playbook: Before coding)")
     if not (folder / f"{repo_name(a.repo)}-failure-modes.md").exists():
         problems.append(f"no {repo_name(a.repo)}-failure-modes.md (the builder's self-check, playbook: After implementing)")
+    import examples  # here, because examples.py imports this module
+    problems += examples.problems(folder, a.repo, tree)
     if gap := unrecorded_reviews(folder, a.repo):
         problems.append(gap)
     d = folder / "decisions.md"
