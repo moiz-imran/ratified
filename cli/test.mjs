@@ -262,6 +262,22 @@ test('a damaged install record is reported without a stack trace', () => {
   }
 });
 
+test('instructions that Claude Code imports count as present', () => {
+  const h = home();
+  h.write('.claude/CLAUDE.md', '@~/notes/main.md\n');
+  h.write('notes/main.md', 'Read @rules.md and @main.md first.\n');
+  h.write('notes/rules.md', 'Follow ~/.ratified/delegation.md.\n');
+  const { status, out } = h.cli('init');
+  assert.equal(status, 0, out);
+  assert.match(out, /note +~\/\.claude\/CLAUDE\.md: already mentions this workflow/);
+  assert.equal(h.read('.claude/CLAUDE.md'), '@~/notes/main.md\n');
+  assert.match(h.cli('doctor').out, /ok +Claude Code: instructions/);
+  h.write('notes/main.md', 'Not imports: `@rules.md`, @missing.md\n```\n@rules.md\n```\n');
+  assert.match(h.cli('doctor').out, /FAIL Claude Code: instructions/);
+  h.write('notes/main.md', 'Read ~/agent-workflow/delegation.md.\n');
+  assert.match(h.cli('init').out, /CHECK +~\/\.claude\/CLAUDE\.md: names the old folder/);
+});
+
 test('doctor fails when hooks are off, and ignores the files of an agent that is gone', () => {
   const h = home();
   h.write('.claude/settings.json', '{"disableAllHooks": true}');

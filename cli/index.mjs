@@ -20,7 +20,7 @@ import {
   renameSync, rmSync, rmdirSync, statSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { demo, DemoError } from './demo.mjs';
@@ -161,6 +161,21 @@ function instructionBlock(template) {
   return `${START}\n${text}\n${END}`;
 }
 
+/**
+ * The text of every file that Claude Code loads through an `@path` import. The other agents have no imports.
+ * shortcut: follows imports to any depth, but Claude Code stops after a few levels. Count levels if that hides a missing block.
+ */
+function importedText(agent, path = agent.instructions, seen = new Set()) {
+  if (agent.bin !== 'claude' || !statSync(path, { throwIfNoEntry: false })?.isFile() || seen.has(realpathSync(path))) return '';
+  seen.add(realpathSync(path));
+  const prose = readFileSync(path, 'utf8').replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
+  return [...prose.matchAll(/(?<=^|\s)@((?:\\ |\S)+)/g)].map(([, name]) => {
+    const target = resolve(dirname(path), name.replaceAll('\\ ', ' ').replace(/^~(?=\/)/, HOME));
+    const nested = importedText(agent, target, seen);
+    return statSync(target, { throwIfNoEntry: false })?.isFile() ? `\n${readFileSync(target, 'utf8')}${nested}` : '';
+  }).join('');
+}
+
 /** Work out every change without writing anything. */
 function plan(record, force) {
   const ops = []; // { verb, path, data?, mode?, backup? }
@@ -249,15 +264,16 @@ function plan(record, force) {
   for (const agent of agents) {
     const path = agent.instructions;
     const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+    const imported = importedText(agent);
     const block = instructionBlock(agent.template);
     const { block: old, broken, before, after, outside } = findBlock(text);
     if (danglingLink(path) || shared(path)) continue;
-    if (old && namesOldRoot(outside)) attention.push(`${show(path)}: your text names the old folder ${OLD_ROOT}. Change those paths to ~/.ratified/`);
+    if (old && namesOldRoot(outside + imported)) attention.push(`${show(path)}: your text names the old folder ${OLD_ROOT}. Change those paths to ~/.ratified/`);
     if (broken) {
       attention.push(`${show(path)}: needs exactly one ratified:start and one ratified:end marker, left as it is`);
-    } else if (!old && namesOldRoot(text)) {
+    } else if (!old && namesOldRoot(text + imported)) {
       attention.push(`${show(path)}: names the old folder ${OLD_ROOT}, left as it is. Change those paths to ~/.ratified/`);
-    } else if (!old && /\.ratified|agent-workflow/.test(text)) {
+    } else if (!old && /\.ratified|agent-workflow/.test(text + imported)) {
       notes.push(`${show(path)}: already mentions this workflow, left as it is. Compare it with ~/.ratified/templates/${agent.template}`);
     } else {
       const verb = decide(path, old ? hash(old) : null, hash(block));
@@ -459,7 +475,8 @@ function doctor() {
     if (hooked && agent.bin === 'codex') console.log('     Codex runs it only after you trust it. This cannot be checked here: look in /hooks');
     report(linkedSkills(agent) || existsSync(join(agent.skills, 'review-loop', 'SKILL.md')), `${agent.name}: skills`, fix(agent.skills));
     const text = existsSync(agent.instructions) ? readFileSync(agent.instructions, 'utf8') : '';
-    const told = /\.ratified|ratified:start|agent-workflow/.test(text) && !namesOldRoot(text) && !findBlock(text).broken;
+    const all = text + importedText(agent);
+    const told = /\.ratified|ratified:start|agent-workflow/.test(all) && !namesOldRoot(all) && !findBlock(text).broken;
     report(told, `${agent.name}: instructions in ${show(agent.instructions)}`, fix(agent.instructions));
   }
 
