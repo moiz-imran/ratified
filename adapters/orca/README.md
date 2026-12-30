@@ -11,6 +11,17 @@ They show one way to adapt the workflow to an orchestrator app. [`docs/hosts.md`
 | [`pr-review-tab.py`](pr-review-tab.py) | `UserPromptSubmit` hook that renames standalone PR review chats in Orca to `PR Review #<n>`. |
 | [`worker-settings.py`](worker-settings.py) | Generates gitignored `bin/worker-settings.json` to keep unused skills off for worker launches. |
 
+## Hide unused skills from workers
+
+This step is optional. It writes `bin/worker-settings.json`, which turns off the skills that Claude workers do not need:
+
+```sh
+python3 -I ~/.ratified/adapters/orca/worker-settings.py
+```
+
+It stops with an error if a skill it keeps is missing. `ratified init` installs four of them. You also need Orca's `orchestration` and `orca-cli` skills.
+It reads `~/.claude/skills`. If your skills are in another folder, add `--skills-dir <folder>`.
+
 ## Plugins
 
 Three Orca plugins live in their own repo, [`ratified-orca-plugins`](https://github.com/moiz-imran/ratified-orca-plugins): Workflow Guard, Ticket Board and Diff Tour.

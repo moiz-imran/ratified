@@ -282,7 +282,7 @@ function plan(record, force) {
     } else {
       const verb = decide(path, old ? hash(old) : null, hash(block));
       const data = old ? before + block + after : `${text.trimEnd()}${text.trim() ? '\n\n' : ''}${block}\n`;
-      if (verb) ops.push({ verb: old ? verb : 'add block', path, data, backup: text !== '' });
+      if (verb) ops.push({ verb: old ? verb : 'add rules', path, data, backup: text !== '' });
     }
   }
 
@@ -348,6 +348,19 @@ function apply(ops) {
       try { rmdirSync(dirname(op.path)); } catch { /* the folder still has files */ }
     }
   }
+  return stamp;
+}
+
+/** Wrap prose at word ends in a terminal, with `indent` spaces before each later line. A pipe gets one long line. */
+function wrap(text, indent) {
+  const width = live ? Math.max(Math.min(process.stdout.columns || 80, 100) - indent, 30) : Infinity;
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const line = lines.at(-1);
+    if (line && line.length + word.length >= width) lines.push(word);
+    else lines[lines.length - 1] = line ? `${line} ${word}` : word;
+  }
+  return lines.join(`\n${' '.repeat(indent)}`);
 }
 
 const newer = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0;
@@ -364,22 +377,28 @@ function sync(command, { host: wantedHost, force, 'dry-run': dryRun }) {
   const host = planHost(wantedHost);
   const { ops, attention, notes, hashes, agents } = plan(record, force);
   if (host.op) ops.push(host.op);
+  let stamp;
 
   if (!dryRun) {
     const save = (data) => write({ path: RECORD, data: `${JSON.stringify(data, null, 2)}\n` });
     // If this run stops halfway, the next one must know which files are ours and not the user's edits.
     if (ops.length) save({ version: VERSION, hashes: record.hashes, pending: hashes });
-    apply(ops);
+    stamp = apply(ops);
     save({ version: VERSION, hashes });
   }
 
+  const c = style(color);
+  const row = (verb, text, paint = c.green) => console.log(`${paint(verb.padEnd(9))} ${wrap(text, 10)}`);
   const quiet = (op) => !dryRun && op.data instanceof Buffer && op.verb !== 'replace';
-  for (const op of ops.filter((o) => !quiet(o))) console.log(`${op.verb.padEnd(9)} ${show(op.path)}`);
+  if (!dryRun && ops.length) console.log(c.bold(`${command === 'init' ? 'Installed' : 'Updated to'} ratified ${VERSION}\n`));
   const files = ops.filter(quiet).length;
-  if (files) console.log(`wrote     ${files} workflow and skill files`);
+  if (files) row('wrote', `${files} workflow and skill files`);
+  for (const op of ops.filter((o) => !quiet(o))) row(op.verb, show(op.path));
+  const saved = ops.filter((op) => op.backup).length;
+  if (stamp && saved) row('saved', `the old version of ${saved} file${saved > 1 ? 's' : ''}, as <file>.bak-${stamp}`);
   if (!ops.length) console.log('Nothing to change.');
-  for (const note of notes) console.log(`note      ${note}`);
-  for (const item of attention) console.log(`CHECK     ${item}`);
+  for (const note of notes) row('note', note, c.dim);
+  for (const item of attention) row('CHECK', item, c.yellow);
   if (dryRun) {
     console.log('\nDry run: nothing was written.');
     return attention.length ? 1 : 0;
@@ -390,20 +409,24 @@ function sync(command, { host: wantedHost, force, 'dry-run': dryRun }) {
     return attention.length ? 1 : 0;
   }
 
-  const next = [];
-  if (!agents.length) next.push('No agent found. Install Claude Code or Codex, then run `ratified init` again.');
-  if (ops.some((op) => op.agent === 'codex')) next.push('Codex skips a new hook until you trust it. Open Codex, run /hooks and trust the workflow gate.');
+  const next = []; // [title, text, ...commands]
+  if (!agents.length) next.push(['Install an agent', 'No agent was found. Install Claude Code or Codex, then run this again.', 'ratified init']);
+  if (ops.some((op) => op.agent === 'codex')) next.push(['Trust the hook in Codex', 'Codex skips a new hook until you trust it. Open Codex, run /hooks and trust the workflow gate.']);
   if (command === 'init') {
-    next.push('Every repo with an origin is now gated: agents cannot push there without a CLEAN review. To gate only some, set gate_origins in ~/.ratified/bin/gates.local.toml.');
-    next.push('Choose the model for each role in ~/.ratified/bin/roles.local.toml, and describe each repo\'s checks in checks.local.toml.');
+    next.push(['Choose the gated repos', 'Every repo with an origin is now gated: agents cannot push there without a CLEAN review. To gate only some, set gate_origins in ~/.ratified/bin/gates.local.toml.']);
+    next.push(['Describe your roles and checks', 'Choose the model for each role in ~/.ratified/bin/roles.local.toml, and describe each repo\'s checks in ~/.ratified/bin/checks.local.toml.']);
   }
   const hostChanged = ops.some((op) => op.path.startsWith(join(ROOT, 'adapters', host.name) + sep));
   if ((command === 'init' || hostChanged) && host.install.steps) {
-    next.push(`Host ${host.name}: ${host.install.about}\n${host.install.steps.map((s) => `       ${s}`).join('\n')}`);
+    next.push([`Prepare the host, ${host.name}`, host.install.about, ...host.install.steps]);
   }
-  next.push('Check the install: `ratified doctor`');
-  console.log(`\nratified ${VERSION} is installed. Next:`);
-  next.forEach((line, i) => console.log(`  ${i + 1}. ${line}`));
+  next.push(['Check the install', '', 'ratified doctor']);
+  console.log(`\n${c.bold('Next steps')}`);
+  next.forEach(([title, text, ...commands], i) => {
+    console.log(`\n${i + 1}. ${c.bold(title)}`);
+    if (text) console.log(`   ${wrap(text, 3)}`);
+    for (const line of commands) console.log(`     ${c.cyan(line)}`);
+  });
   return attention.length ? 1 : 0;
 }
 

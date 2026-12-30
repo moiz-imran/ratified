@@ -18,11 +18,10 @@ worker_id = "dispatch:<dispatch id>"  # what `pipeline.py set --builder` takes, 
 
 [install]  # `ratified` prints the steps after an install, and `ratified doctor` runs the check
 check = "command -v orca"
-about = "add the plugin catalog, then install the plugins. For each step Orca prints a command that approves it. The last step is optional: it hides unused skills from workers."
+about = "Add the plugin catalog, then install the plugins. For each step Orca prints a command that approves it."
 steps = [
   "orca plugin catalog add moiz-imran/ratified-orca-plugins",
   "orca plugin install moiz-imran.workflow-guard",
   "orca plugin install moiz-imran.ticket-board",
   "orca plugin install moiz-imran.difftour",
-  "python3 -I ~/.ratified/adapters/orca/worker-settings.py",
 ]

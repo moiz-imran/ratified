@@ -84,6 +84,8 @@ test('init installs once, keeps existing config, and the installed scripts run',
   const first = h.cli('init');
   assert.equal(first.status, 0, first.out);
   assert.match(first.out, /run \/hooks and trust/);
+  assert.match(first.out, /^Installed ratified [\d.]+\n\nwrote +\d+ workflow and skill files\n/);
+  assert.match(first.out, /saved +the old version of 3 files, as <file>\.bak-\d+\n/);
 
   const claude = JSON.parse(h.read('.claude/settings.json'));
   assert.equal(claude.model, 'opus');
@@ -103,7 +105,7 @@ test('init installs once, keeps existing config, and the installed scripts run',
   assert.equal(again.status, 0, again.out);
   assert.match(again.out, /Nothing to change/);
   assert.match(again.out, /is already installed\. Check it: `ratified doctor`\n$/);
-  assert.doesNotMatch(again.out, /Next:/);
+  assert.doesNotMatch(again.out, /Next steps/);
   assert.deepEqual(h.tree(), tree);
 
   const scripts = spawnSync('python3', ['-I', '-B', h.path('.ratified/bin/pipeline.py'), '--help'], { env: h.env, encoding: 'utf8' });
