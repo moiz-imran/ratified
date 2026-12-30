@@ -380,6 +380,39 @@ function sync(command, { host: wantedHost, force, 'dry-run': dryRun }) {
   return attention.length ? 1 : 0;
 }
 
+/** The `result` of an `orca ... --json` command. */
+function orca(...args) {
+  const p = run('orca', [...args, '--json']);
+  let reply;
+  try { reply = JSON.parse(p.stdout); } catch { /* not JSON: an old Orca, or Orca is not running */ }
+  if (p.status !== 0 || !reply?.result) throw new Stop(`\`orca ${args.join(' ')}\` failed. Is Orca running?`);
+  return reply.result;
+}
+
+/** Why an automation run failed, or undefined. A precheck that exits 1 found no work, which is not a failure. */
+function runFailure({ status, error, precheckResult: check }) {
+  const noWork = check?.exitCode === 1 && !check.timedOut && !check.error && !check.stderr?.includes('Traceback');
+  const failed = ['dispatch_failed', 'skipped_unavailable', 'skipped_needs_interactive_auth'].includes(status)
+    || (status === 'skipped_precheck' && !noWork);
+  return failed ? error || status : undefined;
+}
+
+/** The last run of each enabled Orca automation that names this workflow. */
+function checkAutomations(report) {
+  try {
+    for (const a of orca('automations', 'list').automations) {
+      if (!a.enabled || !/\.ratified|agent-workflow/.test(`${a.prompt} ${a.precheck?.command}`)) continue;
+      const [last] = orca('automations', 'runs', '--id', a.id, '--limit', '1').runs;
+      const failure = last && runFailure(last);
+      report(!failure, `automation ${a.name}: ${last ? `last run ${new Date(last.createdAt).toLocaleString()}` : 'no run yet'}`,
+        `${failure}\n     If you fixed this since, the next good run clears it`);
+    }
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    console.log(`     Orca automations were not checked: ${e.message}`);
+  }
+}
+
 function doctor() {
   let failed = false;
   const report = (ok, text, fix) => {
@@ -410,6 +443,7 @@ function doctor() {
 
   const host = planHost();
   if (host.install.check) report(run('sh', ['-c', host.install.check]).status === 0, `host ${host.name}`, `\`${host.install.check}\` failed`);
+  if (host.name === 'orca' && onPath('orca')) checkAutomations(report);
 
   for (const agent of agents) {
     const config = existsSync(agent.hooks) ? readJson(agent.hooks) : {};

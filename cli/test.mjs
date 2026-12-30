@@ -20,11 +20,18 @@ execFileSync('tar', ['-xzf', join(TMP, packed.filename), '-C', TMP]);
 const PKG = join(TMP, 'package');
 const GATE = '.ratified/bin/review-gate.py';
 
+/** A fake `orca`, so no test reads this machine's automations. It prints $ORCA_LIST or $ORCA_RUNS_<id>, and fails without one. */
+mkdirSync(join(TMP, 'bin'));
+writeFileSync(join(TMP, 'bin/orca'), `#!/bin/sh
+case "$2" in list) out=$ORCA_LIST;; runs) eval "out=\\$ORCA_RUNS_$4";; esac
+[ -n "$out" ] && printf '%s' "$out"
+`, { mode: 0o755 });
+
 let homes = 0;
 function home(...agents) {
   const dir = join(TMP, `home${homes++}`);
   for (const agent of ['.claude', '.codex', ...agents]) mkdirSync(join(dir, agent), { recursive: true });
-  const env = { ...process.env, HOME: dir };
+  const env = { ...process.env, HOME: dir, PATH: `${join(TMP, 'bin')}:${process.env.PATH}` };
   delete env.CLAUDE_CONFIG_DIR;
   delete env.CODEX_HOME;
   const cli = (args, pkg = PKG) => {
@@ -263,6 +270,38 @@ test('doctor fails when hooks are off, and ignores the files of an agent that is
   assert.equal(status, 1);
   assert.match(out, /FAIL Claude Code: hooks are on: remove disableAllHooks/);
   assert.match(out, /ok +installed files present/);
+});
+
+test('doctor reports the workflow automations whose last run failed', () => {
+  const h = home();
+  h.cli('init');
+  assert.match(h.cli('doctor').out, /Orca automations were not checked: .*Is Orca running/);
+
+  const precheck = { command: 'python3 -I ~/.ratified/adapters/orca/due.py digest' };
+  const check = { exitCode: 1, timedOut: false, error: null, stderr: '' };
+  const skipped = (change) => ({ status: 'skipped_precheck', error: 'why', precheckResult: { ...check, ...change } });
+  const runs = {
+    denied: { status: 'dispatch_failed', error: 'why' },
+    slow: skipped({ exitCode: null, timedOut: true }),
+    crashed: skipped({ stderr: 'Traceback (most recent call last):' }),
+    broken: skipped({ exitCode: 2 }),
+    idle: skipped({}),
+    done: { status: 'completed', error: null },
+    fresh: null,
+    disabled: { status: 'dispatch_failed', error: 'why' },
+    other: { status: 'dispatch_failed', error: 'why' },
+  };
+  h.env.ORCA_LIST = JSON.stringify({ result: { automations: Object.keys(runs).map((id) => ({
+    id, name: id, enabled: id !== 'disabled', prompt: 'x', precheck: id === 'other' ? null : precheck })) } });
+  for (const [id, last] of Object.entries(runs)) {
+    h.env[`ORCA_RUNS_${id}`] = JSON.stringify({ result: { runs: last ? [{ ...last, createdAt: 1798552916370 }] : [] } });
+  }
+  const { status, out } = h.cli('doctor');
+  assert.equal(status, 1);
+  const names = (word) => [...out.matchAll(new RegExp(`^${word} +automation (\\w+):`, 'gm'))].map((m) => m[1]);
+  assert.deepEqual(names('FAIL'), ['denied', 'slow', 'crashed', 'broken'], out);
+  assert.deepEqual(names('ok'), ['idle', 'done', 'fresh'], out);
+  assert.match(out, /FAIL automation denied: last run [^\n]*: why\n/);
 });
 
 test('a Git checkout is refused, also through a symlink', () => {

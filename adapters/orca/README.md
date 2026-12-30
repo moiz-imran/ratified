@@ -26,6 +26,8 @@ They read files this repo writes, so a change to one of these formats needs a ma
 Each automation runs `due.py` as its precheck, so the agent starts only when there is work.
 `due.py` keeps its last-run times in `~/.ratified/.state/`.
 Create each one with `orca automations create`, or in the Orca app.
+`npx ratified doctor` fails when the last run of an enabled automation failed, or when its precheck timed out or crashed.
+It checks only automations whose prompt or precheck names `.ratified` or `agent-workflow`.
 
 | Automation | Schedule | Precheck | What the agent does |
 |---|---|---|---|
