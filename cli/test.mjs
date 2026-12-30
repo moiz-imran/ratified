@@ -290,6 +290,9 @@ test('doctor counts the problems, and uses colour only in a terminal', () => {
   const { CI, NO_COLOR, ...env } = h.env;
   assert.match(terminal(env), /\x1b\[31mFAIL\x1b\[0m/);
   assert.doesNotMatch(terminal({ ...env, NO_COLOR: '1' }), /\x1b\[3/);
+  h.cli('init');
+  assert.match(terminal(env), /\.\.\.  review gate self-test[^\r\n]*\r\x1b\[K[^\n]*ok[^\n]*review gate self-test/);
+  assert.doesNotMatch(h.cli('doctor').out, /\.\.\.  |\x1b/);
 });
 
 test('doctor fails when hooks are off, and ignores the files of an agent that is gone', () => {

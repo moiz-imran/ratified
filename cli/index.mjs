@@ -43,6 +43,7 @@ const END = '<!-- ratified:end -->';
 
 const live = process.stdout.isTTY && !process.env.CI;
 const color = live && !process.env.NO_COLOR;
+const clear = live ? '\r\x1b[K' : ''; // empties the current line
 
 class Stop extends Error {}
 
@@ -435,16 +436,18 @@ function checkAutomations(report) {
     }
   } catch (e) {
     if (!(e instanceof Stop)) throw e;
-    console.log(`     Orca automations were not checked: ${e.message}`);
+    console.log(`${clear}     Orca automations were not checked: ${e.message}`);
   }
 }
 
 function doctor() {
   const c = style(color);
   let problems = 0;
+  // The checks block Node, so an animated spinner could not turn. The next line printed replaces this one.
+  const waiting = (text) => { if (live) process.stdout.write(c.dim(`...  ${text}`)); };
   const report = (ok, text, fix) => {
     if (!ok) problems += 1;
-    console.log(`${ok ? c.green('ok  ') : c.red('FAIL')} ${text}${ok || !fix ? '' : `: ${fix}`}`);
+    console.log(`${clear}${ok ? c.green('ok  ') : c.red('FAIL')} ${text}${ok || !fix ? '' : `: ${fix}`}`);
   };
   const finish = () => {
     console.log(`\n${problems ? c.red(`${problems} problem${problems > 1 ? 's' : ''}`) : c.green('No problems')}`);
@@ -470,14 +473,20 @@ function doctor() {
     report(!missing.length, 'installed files present', `run \`ratified update\` to restore ${missing.map(show).join(', ')}`);
   }
 
+  waiting('review gate self-test (a few seconds)');
   const gate = run('python3', ['-I', '-B', join(ROOT, 'bin', 'review-gate.py'), 'test']);
   report(gate.status === 0, 'review gate self-test', gate.stderr?.trim().split('\n').pop());
+  waiting('pipeline.py loads the roles and the host');
   const pipeline = run('python3', ['-I', '-B', join(ROOT, 'bin', 'pipeline.py'), '--help']);
   report(pipeline.status === 0, 'pipeline.py loads the roles and the host', pipeline.stderr?.trim().split('\n').pop());
 
   const host = planHost();
   if (host.install.check) report(run('sh', ['-c', host.install.check]).status === 0, `host ${host.name}`, `\`${host.install.check}\` failed`);
-  if (host.name === 'orca' && onPath('orca')) checkAutomations(report);
+  if (host.name === 'orca' && onPath('orca')) {
+    waiting('Orca automations');
+    checkAutomations(report);
+    process.stdout.write(clear); // there may be no automation to report
+  }
 
   for (const agent of agents) {
     const config = existsSync(agent.hooks) ? readJson(agent.hooks) : {};
