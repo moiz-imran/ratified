@@ -104,9 +104,17 @@ function readToml(path) {
   return JSON.parse(p.stdout);
 }
 
+/** The workflow's hooks and scripts call `python3` by name, so a `python` that works is not enough. */
 function requirePython() {
-  const p = run('python3', ['-I', '-c', 'import sys; print(sys.version.split()[0]); sys.exit(sys.version_info < (3, 11))']);
-  if (p.status !== 0) throw new Stop(`python3 must be 3.11 or newer (found ${p.stdout?.trim() || 'none'})`);
+  const version = (bin) => run(bin, ['-I', '-c', 'import sys; print(sys.version.split()[0]); sys.exit(sys.version_info < (3, 11))']);
+  const p = version('python3');
+  if (p.status !== 0) {
+    const other = version('python');
+    const fix = other.status === 0
+      ? `\`python\` is ${other.stdout.trim()}, but the workflow calls \`python3\`. Make \`python3\` run that version`
+      : `Install it from python.org${process.platform === 'darwin' ? ' or with `brew install python`' : ' or with your package manager'}`;
+    throw new Stop(`python3 must be 3.11 or newer (found ${p.stdout?.trim() || 'none'}). ${fix}, then run this again`);
+  }
   return p.stdout.trim();
 }
 

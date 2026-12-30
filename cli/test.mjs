@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
-  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
+  appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
   symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -280,6 +280,25 @@ test('instructions that Claude Code imports count as present', () => {
   assert.match(h.cli('doctor').out, /FAIL Claude Code: instructions/);
   h.write('notes/main.md', 'Read ~/agent-workflow/delegation.md.\n');
   assert.match(h.cli('init').out, /CHECK +~\/\.claude\/CLAUDE\.md: names the old folder/);
+});
+
+test('a missing or old python3 stops init, and the message says how to fix it', () => {
+  const h = home();
+  const bin = h.path('only');
+  h.write('only/python3', '#!/bin/sh\necho 3.9.6\nexit 1\n');
+  chmodSync(join(bin, 'python3'), 0o755);
+  h.env.PATH = bin;
+  const before = h.tree();
+  const old = h.cli('init');
+  assert.equal(old.status, 1);
+  assert.match(old.out, /found 3\.9\.6\)\. Install it from python\.org/);
+  h.write('only/python', '#!/bin/sh\necho 3.12.1\n');
+  chmodSync(join(bin, 'python'), 0o755);
+  assert.match(h.cli('init').out, /`python` is 3\.12\.1, but the workflow calls `python3`/);
+  rmSync(join(bin, 'python3'));
+  assert.match(h.cli('init').out, /found none\)\. `python` is 3\.12\.1/);
+  rmSync(join(bin, 'python'));
+  assert.deepEqual(h.tree(), before.filter((f) => f !== 'only/python3'));
 });
 
 test('doctor counts the problems, and uses colour only in a terminal', () => {

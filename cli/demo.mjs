@@ -82,7 +82,7 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
 
   for (const [bin, args] of [['git', ['--version']], ['python3', ['-I', '-c', 'import sys; sys.exit(sys.version_info < (3, 11))']]]) {
     const p = spawnSync(bin, args, { encoding: 'utf8' });
-    if (p.error || p.status !== 0) throw new DemoError(bin === 'git' ? 'git is not on PATH' : 'python3 must be 3.11 or newer');
+    if (p.error || p.status !== 0) throw new DemoError(bin === 'git' ? 'git is not on PATH' : 'python3 must be 3.11 or newer. Install it from python.org, then run this again');
   }
 
   const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
