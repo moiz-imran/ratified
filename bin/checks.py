@@ -168,6 +168,20 @@ def signatures(output):
     return sigs
 
 
+SKIPS = re.compile(r"^(?:=* ?(?:\d+ \w+, )*(\d+) skipped\b.* in [\d.]+s\b"      # pytest
+                   r"|(?:OK|FAILED) \(.*?\bskipped=(\d+)"                       # unittest
+                   r"|Tests:?\s+(?:\d+ \w+(?:, | \| ))*(\d+) skipped\b"         # jest and vitest
+                   r"|[#ℹ] skipped (\d+)$)")                                   # node --test
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def skipped_tests(output):
+    """Tests the runner skipped, from its totals line. These runners exit 0 even when every test skipped."""
+    # shortcut: only the runners in SKIPS; add a pattern when a repo uses another one.
+    found = (SKIPS.match(line.strip()) for line in ANSI.sub("", output).splitlines())
+    return sum(int(next(filter(None, m.groups()))) for m in found if m)
+
+
 def summary(output):
     lines = [l for l in output.strip().splitlines() if l.strip()]
     return lines[-1][:200] if lines else ""
@@ -222,7 +236,8 @@ def run_checks(cmds, cwd, python, logdir, label, tests=(), changed=()):
             text = text.replace(f"{Path(python).absolute().parents[2]}/", "")  # absolute, not resolve: venv python is a symlink
         log = logdir / f"{label}-{name}.log"
         log.write_text(text)
-        out[name] = {"rc": p.returncode, "summary": summary(text), "sigs": sorted(signatures(text)) if p.returncode else [],
+        out[name] = {"rc": p.returncode, "summary": summary(text), "skipped": skipped_tests(text),
+                     "sigs": sorted(signatures(text)) if p.returncode else [],
                      "seconds": round(time.time() - t), "log": str(log)}
     return out
 
@@ -298,6 +313,8 @@ def main():
     for k, r in head.items():
         status = "PASS" if r["rc"] == 0 else "FAIL"
         print(f"\n## {k}: {status} ({r['seconds']}s) — {r['summary']}\n   log: {r['log']}")
+        if r["skipped"]:
+            print(f"   WARNING: {r['skipped']} test(s) skipped, so they checked nothing")
         if r["rc"] == 0:
             continue
         unparsed = ["(no failure lines parsed; see log)"]
@@ -320,6 +337,7 @@ def main():
     receipt = {"tree": tree_after, "base": a.base, "ok": ok, "new_failures": new_total,
                "partial": bool(a.only), "configured": all_configured, "tree_drifted": drifted,
                "checks": {k: "PASS" if r["rc"] == 0 else "FAIL" for k, r in head.items()} | {k: "SKIPPED" for k in skipped},
+               "skipped_tests": {k: r["skipped"] for k, r in head.items() if r["skipped"]},
                "tests": len(tests), "at": time.strftime("%Y-%m-%d %H:%M:%S")}
     out = logdir / (f"{name}-partial-result.json" if a.only else f"{name}-result.json")  # partial runs never clobber the full receipt
     out.write_text(json.dumps(receipt, indent=1))
