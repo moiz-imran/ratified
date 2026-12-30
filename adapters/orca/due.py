@@ -24,6 +24,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -45,6 +46,12 @@ def gh(*a):
     return json.loads(subprocess.run(["gh", *a], capture_output=True, text=True, check=True).stdout or "[]")
 
 
+def parallel(fn, items):
+    """Results in the order of items. gh calls only wait for GitHub. 8 at once stays far below its limit of 100."""
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(fn, items))
+
+
 # Review bots only; deploy bots (vercel, cloudflare) comment on every push.
 REVIEW_BOTS = ("chatgpt-codex-connector", "coderabbitai", "copilot-pull-request-reviewer", "claude")
 
@@ -54,13 +61,11 @@ def is_bot(login):
 
 
 def new_comments(since):
+    prs = gh("search", "prs", "--author=@me", "--state=open", "--json", "url,repository,number", "--limit", "50")
+    paths = [(pr, f"repos/{pr['repository']['nameWithOwner']}/{kind}") for pr in prs
+             for kind in (f"pulls/{pr['number']}/comments", f"issues/{pr['number']}/comments", f"pulls/{pr['number']}/reviews")]
     out = []
-    for pr in gh("search", "prs", "--author=@me", "--state=open", "--json", "url,repository,number", "--limit", "50"):
-        base = f"repos/{pr['repository']['nameWithOwner']}"
-        n = pr["number"]
-        items = (gh("api", "--paginate", f"{base}/pulls/{n}/comments")
-                 + gh("api", "--paginate", f"{base}/issues/{n}/comments")
-                 + gh("api", "--paginate", f"{base}/pulls/{n}/reviews"))
+    for (pr, _), items in zip(paths, parallel(lambda p: gh("api", "--paginate", p[1]), paths)):
         for c in items:
             when = c.get("updated_at") or c.get("submitted_at") or ""
             if when and is_bot(c["user"]["login"]) and datetime.fromisoformat(when).timestamp() > since:
@@ -102,13 +107,14 @@ def human_gaps(rows, prs, detail):
             last[key] = max(last.get(key, ""), r["date"][:10])
         else:
             name[key] = r["ticket"]
-    out = []
+    ours = []
     for pr in prs:
         k = KEY.search(pr["title"])
         key = (k.group(), pr["repository"]["name"]) if k else None
-        if key not in name:
-            continue
-        d = detail(pr)
+        if key in name:
+            ours.append((key, pr))
+    out = []
+    for (key, pr), d in zip(ours, parallel(lambda o: detail(o[1]), ours)):
         if d["baseRefName"].startswith("release/"):
             continue
         events = [(v["state"], v["submittedAt"][:10]) for v in d["reviews"]
