@@ -6,7 +6,7 @@ The design lines up with Anthropic's guide [Building multi-agent systems: when a
 
 | Principle | In short | Where it's held |
 |---|---|---|
-| [Use it when the work earns it](#use-it-when-the-work-earns-it) | Small edits don't need the workflow. Small tickets skip the planner. | [README](../README.md#the-idea), [`ticket-workflow.md`](../ticket-workflow.md) Scratch files |
+| [Use it when the work earns it](#use-it-when-the-work-earns-it) | Small edits don't need the workflow. Small tickets skip the planner. | [README](../README.md), [`ticket-workflow.md`](../ticket-workflow.md) Scratch files |
 | [Split by context, not by job title](#split-by-context-not-by-job-title) | Each role starts where the context changes. | [`delegation.md`](../delegation.md) |
 | [Hand off through files, not summaries](#hand-off-through-files-not-summaries) | Agents read the source of a fact, not a retelling. | [`docs/scratch-files.md`](scratch-files.md) |
 | [The reviewer sees only the snapshot](#the-reviewer-sees-only-the-snapshot) | A fresh read-only reviewer each round, on the pinned code and the criteria. | [`skills/review-loop/SKILL.md`](../skills/review-loop/SKILL.md) |
