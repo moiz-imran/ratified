@@ -19,7 +19,7 @@ A published playbook for ticket work across Claude and Codex: an orchestrator, C
 | `clients/example/review.md` | Example client add-on. Real client folders are git-ignored. |
 | `bin/` | The scripts (`review-gate.py`, `checks.py`, `examples.py`, `run_unittest.py`, `round.py`, `ticket.py`, `outcomes.py`, `fieldrefs.py`, `raises.py`, `corpus-diff.py`) and their config (`gates.toml`, `checks.toml`). |
 | `bin/test_tools.py`, `bin/test_fieldrefs.py`, `bin/test_pipeline.py` | Self-check scripts for `bin/`. `TESTING.md` maps every check to what it covers. |
-| `cli/` | The `ratified` npm command (`index.mjs`: `init`, `update`, `doctor`, `demo`), the demo (`demo.mjs`, with its scripted agents), its tests (`test.mjs`) and the demo recording (`demo.tape`, `record-demo.sh`). `package.json` `files` lists what the package ships. |
+| `cli/` | The `ratified` npm command (`index.mjs`: `init`, `update`, `doctor`, `automations`, `demo`), the demo (`demo.mjs`, with its scripted agents), its tests (`test.mjs`) and the demo recording (`demo.tape`, `record-demo.sh`). `package.json` `files` lists what the package ships. |
 | `docs/` | `scratch-files.md` (scratch file formats), `hosts.md` (Claude Code, T3 Code, Orca) and `design-principles.md` (why the work is split the way it is). |
 | `adapters/` | One folder per host. `pipeline.py` reads each one's `host.toml`. `orca/` also holds scripts for Orca hooks and automations. |
 | `examples/document-followers/` | One ticket worked end to end. The scripts wrote the ledger, `outcomes.csv`, `app-baseline.diff` and `pr.md`; the rest is written by hand. |
@@ -40,6 +40,7 @@ There is no install or build step. The Python code uses only the standard librar
 | Self-check `pipeline.py` | `python3 -I bin/test_pipeline.py` (prints `ok`) |
 | Self-check `probe.py` | `python3 -I bin/probe.py test` (prints `probe.py: ok`) |
 | Self-check the Orca `due.py` adapter | `python3 -I adapters/orca/due.py test` (prints `ok`) |
+| Self-check the Orca `automations.py` adapter | `python3 -I adapters/orca/automations.py test` (prints `ok`) |
 | Lint (ruff 0.17.6, rules in `ruff.toml`) | `ruff check .` (prints `All checks passed!`) |
 | Installer tests (packs the package, runs it in temporary home folders) | `npm test` (ends with `fail 0`) |
 | Eval harness tests (offline, fake agents, about 90 s) | `python3 -B -m unittest discover -s eval/tests` |
@@ -67,7 +68,7 @@ Install the linter with `pip install ruff==0.17.6`. The version must match `requ
 - Keep private data out. Never commit ticket folders, evidence archives, `outcomes.csv`, real client names or anything the `.gitignore` excludes.
 - Keep `bin/gates.toml` and `bin/checks.toml` as generic examples (`your-org`, `billing-service`). Do not put real repos or origins in them.
 - Some scripts read or write `~/.ratified` (`review-gate.py` `ROOT`, `outcomes.py` `COMBINED`). That path may point to a different checkout. Do not run `review-gate.py archive` or `outcomes.py` against it unless the owner asks.
-- Never run `cli/index.mjs init` or `update` against your real home folder to test it. Set `HOME` to a temporary folder, as `cli/test.mjs` does.
+- Never run `cli/index.mjs init` or `update` against your real home folder to test it. Set `HOME` to a temporary folder and unset `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, as `cli/test.mjs` does. Orca sets `CLAUDE_CONFIG_DIR`, and the installer writes to the folder it names.
 - release-please owns the version in `package.json`, `.release-please-manifest.json` and `CHANGELOG.md`. Do not change them by hand.
 - The owner commits, pushes and publishes. Do not push, open PRs or change GitHub Pages unless asked.
 

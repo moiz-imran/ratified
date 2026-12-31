@@ -370,6 +370,13 @@ def main():
     assert checks_mod.signatures("src/a.ts(12,5): error TS2322: Type x.\n\nsrc/b.tsx\n  3:1  error  Bad thing  no-any\n"
                                  "  4:1  warning  Meh  semi\n\nFAIL  src/a.test.ts > util > adds\n") == {
         "src/a.ts: TS2322: Type x.", "src/b.tsx: Bad thing [no-any]", "FAIL src/a.test.ts > util > adds"}
+    for text, n in {"5 skipped in 0.01s\n": 5, "=== 1 failed, 2 passed, 3 skipped, 1 warning in 65.20s (0:01:05) ===\n": 3,
+                    "OK (skipped=2)\n": 2, "FAILED (failures=1, skipped=4)\n": 4,
+                    " Test Files  1 skipped (1)\n      Tests  3 passed | 2 skipped (5)\n   Duration  1s\n": 2,
+                    "\x1b[2m      Tests \x1b[22m \x1b[33m2 skipped\x1b[39m (2)\n": 2,
+                    "Tests:       1 skipped, 2 passed, 3 total\n": 1, "# pass 1\n# skipped 6\n": 6,
+                    "4 passed in 0.10s\n": 0, "# skipped 0\n": 0, "INFO: 7 skipped rows in 2 files\n": 0}.items():
+        assert checks_mod.skipped_tests(text) == n, (text, checks_mod.skipped_tests(text))
     (sel / "m.toml").write_text('[a]\nx = 1\ntags = ["one"]\n')
     (sel / "m.local.toml").write_text('[a]\nx = 2\ntags = ["one", "two"]\n[b]\ny = 3\n')
     assert checks_mod.load_toml(sel / "m.toml") == {"a": {"x": 2, "tags": ["one", "two"]}, "b": {"y": 3}}
@@ -395,6 +402,13 @@ def main():
     assert "unit: PASS" in out.stdout and "RESULT: OK" in out.stdout, out.stdout
     base_log = Path(f"/tmp/{TICKET}/checks/base-{js_base[:12]}-unit.log").read_text()
     assert "a.js" in base_log and "b.js" not in base_log, base_log  # b.js doesn't exist on the base
+
+    # checks.py: a check whose tests all skipped still passes, but the output and the receipt say so.
+    jcfg.write_text('[web-app]\nlint = "echo ok"\nunit = "echo 5 skipped in 0.01s"\n')
+    out = tool("checks.py", "run", "--ticket", TICKET, "--base", js_base, "--config", str(jcfg), cwd=js)
+    assert "unit: PASS" in out.stdout and "WARNING: 5 test(s) skipped" in out.stdout, out.stdout
+    rec = json.loads(Path(f"/tmp/{TICKET}/checks/web-app-result.json").read_text())
+    assert rec["ok"] is True and rec["skipped_tests"] == {"unit": 5}, rec
 
     # round.py: save round 1, change, save round 2 -> repair diff; verify detects drift.
     checks = lambda: tool("checks.py", "run", "--ticket", TICKET, "--base", scoped_base, "--config", str(scfg), cwd=repo)

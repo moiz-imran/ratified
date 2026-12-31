@@ -19,5 +19,5 @@ Show
 Type "npx ratified demo"
 Sleep 500ms
 Enter
-Wait+Screen@90s /npx ratified init/
+Wait+Screen@90s /ratified init/
 Sleep 5s

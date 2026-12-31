@@ -19,7 +19,7 @@
 lint = "{python} -m ruff check -q src/ tests/"
 typecheck = "{python} -m mypy src tests"
 test_root = "tests/unit"
-unit = "{python} -m pytest -q -p no:cacheprovider -rfE {tests}"
+unit = "{python} -m pytest -q -p no:cacheprovider -rfEs {tests}"
 one_test = "{python} -m pytest -q -p no:cacheprovider {test} --junitxml={report}"
 
 [billing-web]   # a TypeScript frontend

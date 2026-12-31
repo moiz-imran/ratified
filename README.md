@@ -1,16 +1,49 @@
 # ratified
 
-How I run ticket work with AI agents: an orchestrator that decides, builders that write the code, fresh reviewers that check it, and scripts that refuse to let anything move on until the evidence is there. I use it on real client tickets.
+Agents say "done" before anyone has checked. ratified blocks `git push` and `gh pr create` until a fresh reviewer has passed that exact code.
+
+Skip it for small edits: one agent is enough. Use it when a ticket has real decisions, several repos or several review rounds. I use it on real client tickets.
 
 [![CI](https://github.com/moiz-imran/ratified/actions/workflows/ci.yml/badge.svg)](https://github.com/moiz-imran/ratified/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/moiz-imran/ratified/badge)](https://scorecard.dev/viewer/?uri=github.com/moiz-imran/ratified)
 
-[![The workflow: orchestrator, planner, builder, review round, self review and gates](stack/stack.gif)](https://moiz-imran.github.io/ratified/stack/)
+![The demo in a terminal: a push blocked before review, allowed after a CLEAN review, and blocked again after a later edit](stack/demo.gif)
+
+See it yourself with `npx ratified demo`. It needs Git, Node and Python 3.11, and makes no model calls. [Watch the gate first](#watch-the-gate-first) explains each step.
 
 It isn't a framework. It's a playbook, a few skills, standards files, templates and some standard-library Python scripts wired in as hooks.
 
+## How a ticket moves
+
+Each stage has an exit rule. The work stays in the stage until the rule is met.
+
+1. **Plan.** A read-only planner maps the code and writes the spec. *Exit: you have answered every open question.*
+2. **Build.** A builder writes the code and its tests. *Exit: lint, type check and the tests that touch the change show no new failures on this exact tree.*
+3. **Review.** A fresh reviewer checks the pinned snapshot, and findings go back to the builder. *Exit: a full review leaves 0 Blocking and 0 Should-fix findings. If the same problem keeps coming back, or a repo needs more than 10 rounds, the loop stops and you decide.*
+4. **Your read.** You read the change on a generated review page. *Exit: you accept it. No script checks this one.*
+5. **Push.** A hook compares the code with the review receipt. *Exit: they match. After any later edit, the push is blocked again.*
+
+Small tickets skip the planner. [What the gates do and don't do](#what-the-gates-do-and-dont-do) lists what the hook misses.
+
+## What it has caught, and missed
+
+These are totals from my own records on private client tickets, from 6 November to 30 December 2026:
+
+| Measure | Total |
+|---|---|
+| Tickets, and completed review rounds | 38 tickets, 423 rounds |
+| Blocking findings recorded in those rounds | 332, on 24 of the 38 tickets |
+| Regressions caused by repairs, recorded in later rounds | 79 |
+| Bugs that human PR reviewers still found | 43, on 17 of the 28 tickets with a recorded human review |
+
+- **CLEAN doesn't mean bug-free.** Keep your team's PR review.
+- **These totals aren't a benchmark.** The agents and scripts recorded them, the workflow changed during the period, and there is no comparison group. A finding that came back in a later round counts again.
+- **They don't show better code than one agent.** In a small replay of 6 saved starting points, one independent review did as well on hidden tests as the full loop, and took less time. [`eval/README.md`](eval/README.md#findings-so-far-private-backend-tickets) has those results and what isn't proven yet.
+
 ## The idea
+
+[![The workflow: orchestrator, planner, builder, review round, self review and gates](stack/stack.gif)](https://moiz-imran.github.io/ratified/stack/)
 
 The workflow names roles, not models. [`bin/roles.toml`](bin/roles.toml) says which agent, model and effort takes each role, so any model can take any role. My defaults are in the second column.
 
@@ -28,7 +61,7 @@ The workflow names roles, not models. [`bin/roles.toml`](bin/roles.toml) says wh
 - **You read it first.** A generated review page shows the diff in reading order with the decisions and where review pushed back. A repeated human review comment becomes a new rubric rule.
 - **The orchestrator stays small.** Every turn re-reads the whole thread, so it reads results instead of files and hands anything with many tool calls to a fresh child. One orchestrator thread per ticket.
 
-Use it when the work is big enough to justify the handoffs: real decisions, several repos, several review rounds. Small edits don't need any of it. [`docs/design-principles.md`](docs/design-principles.md) explains why the work is split this way.
+[`docs/design-principles.md`](docs/design-principles.md) explains why the work is split this way.
 
 ## What's here
 
@@ -83,8 +116,6 @@ One command shows the push gate at work in a throwaway repo, before you set anyt
 npx ratified demo
 ```
 
-![The demo in a terminal: a push blocked before review, allowed after a CLEAN review, and blocked again after a later edit](stack/demo.gif)
-
 A scripted builder and reviewer stand in for the agents, so it makes no model calls and spends no tokens. The gate, the checks, the saved rounds and the review records are the real scripts from this package. You see, in order:
 
 1. The builder's change pass its checks and get saved as round 1.
@@ -101,9 +132,10 @@ It needs Git and Python 3.11 or newer. It runs in a temporary folder with its ow
 You need the agents your `roles.toml` names, Git, and Python 3.11 or newer. My defaults use [Claude Code](https://code.claude.com/docs/en/setup) and the [Codex CLI](https://github.com/openai/codex), signed in. macOS and Linux are tested; on Windows, use WSL.
 
 ```sh
-npx ratified init --dry-run   # prints every change and writes nothing
-npx ratified init             # add --host t3 if you use T3 Code instead of Orca
-npx ratified doctor           # checks the install
+npm install -g ratified
+ratified init --dry-run   # prints every change and writes nothing
+ratified init             # add --host t3 if you use T3 Code instead of Orca
+ratified doctor           # checks the install
 ```
 
 `init` needs Node 20 or newer. It does these steps for Claude Code, Codex and Antigravity, when it finds them:
@@ -119,7 +151,7 @@ Then finish by hand:
 2. **Choose the gated repos.** Every repo with an origin is gated from now on. See step 6 below.
 3. **Describe your repos and roles**, as steps 2, 7, 8 and 9 below say. Put your changes in `bin/*.local.toml` files, which an update never touches.
 
-To move to a newer version, run `npx ratified@latest update`. It keeps any file you edited and tells you about it. `--force` replaces those files after it saves a copy of each.
+To move to a newer version, run `npm install -g ratified@latest`, then `ratified update`. `ratified doctor` tells you if you forgot the second step. The update keeps any file you edited and tells you about it. `--force` replaces those files after it saves a copy of each.
 
 **After an update that adds `examples.py`:** new tickets need one more line per repo in `bin/checks.local.toml`, or `ticket.py ready` refuses the first review round. Add the line for the repo's test runner under its section:
 
