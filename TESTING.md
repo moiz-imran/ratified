@@ -19,10 +19,10 @@ Run every command from the repository root. This is the same list as [CONTRIBUTI
 | Command | Passes when it prints | Covers |
 |---|---|---|
 | `ruff check .` | `All checks passed!` | Lint for all Python outside `eval/cases/`, with the fixed rule list in `ruff.toml`. |
-| `python3 -I bin/test_tools.py` | `ok` | `checks.py`, `round.py`, `outcomes.py`, `corpus-diff.py`, `raises.py`, `ticket.py`, `usage.py` and the brief and pytest checks of the `review-gate.py` hook. |
+| `python3 -I bin/test_tools.py` | `ok` | `checks.py`, `round.py`, `outcomes.py`, `corpus-diff.py`, `raises.py`, `ticket.py`, `usage.py`, `examples.py` (each result, exemptions, stale results, the `one_test` opt-out, tickets from before the gate, an untouched checkout, and reports captured from pytest and vitest), `run_unittest.py` and the brief and pytest checks of the `review-gate.py` hook. |
 | `python3 -I bin/test_fieldrefs.py` | `ok` | `fieldrefs.py`: whole-word field matches and caller hops by `--depth`. |
 | `python3 -I bin/review-gate.py test` | `ok` | The gate hook itself: which commands are gated, receipts, the rebase, stacked-branch and trivial-delta passes, release picks, overrides, the archive and the review tour file. Rendering `review.html` and `pr.md` with `guide` has no test. |
-| `python3 -I bin/test_pipeline.py` | `ok` | `pipeline.py`: one ticket walked through every phase (ticket text, plan, map, plan review, build, review rounds, triage, repair, slices) on a throwaway repo, and `roles.toml` staying readable by the Workflow Guard. |
+| `python3 -I bin/test_pipeline.py` | `ok` | `pipeline.py`: one ticket walked through every phase (ticket text, plan, map, plan review, examples, build, review rounds, triage, repair, slices) on a throwaway repo, and `roles.toml` staying readable by the Workflow Guard. |
 | `python3 -I bin/probe.py test` | `probe.py: ok` | `probe.py`: case selection from outcomes rows and finding matches. |
 | `python3 -I adapters/orca/due.py test` | `ok` | The Orca automation prechecks in `adapters/orca/due.py`. |
 | `python3 -I adapters/orca/automations.py test` | `ok` | `adapters/orca/automations.py`, which creates the Orca automations. It uses a fake Orca call. |
@@ -37,6 +37,7 @@ To run one eval test, name it: `python3 -B -m unittest eval.tests.test_eval.Eval
 ## What the tests do not cover
 
 - **Live agents.** The eval tests always resolve the Claude and Codex commands to `eval/fake_agent.py`, and `test_no_real_agents` fails if they don't. The fake agents drive the real installed `pipeline.py`, `checks.py`, `round.py`, `ticket.py` and the push gate, so the scripts are tested for real, but the scores say nothing about agent ability. Live runs (`preflight --live`, `run --live`, `judge --live`) spend subscription usage and are run by hand. See [eval/README.md](eval/README.md).
+- **Real pytest and vitest runs.** `examples.py` runs end to end with `unittest` only, because the tests install nothing. Its reading of pytest and vitest reports is tested on captured report shapes.
 - **Hosts.** Nothing starts Claude Code, Codex, T3 Code, Orca or Antigravity. The hook is tested by calling its functions and by piping JSON to it.
 - **The architecture docs.** `architecture/` is checked by the `archdocs` skill in the Pages workflow (`.github/workflows/pages.yml`), not by CI. To run it locally, see [architecture/README.md](architecture/README.md).
 - **The static pages.** `deck/` and `stack/` have no tests.

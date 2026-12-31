@@ -17,7 +17,7 @@ A published playbook for ticket work across Claude and Codex: an orchestrator, C
 | `skills/` | Installable skills: `review-loop`, `be-review`, `fe-review`, `review-rubric`. |
 | `standards/` | Baseline backend and frontend standards used by the review skills. |
 | `clients/example/review.md` | Example client add-on. Real client folders are git-ignored. |
-| `bin/` | The scripts (`review-gate.py`, `checks.py`, `round.py`, `ticket.py`, `outcomes.py`, `fieldrefs.py`, `raises.py`, `corpus-diff.py`) and their config (`gates.toml`, `checks.toml`). |
+| `bin/` | The scripts (`review-gate.py`, `checks.py`, `examples.py`, `run_unittest.py`, `round.py`, `ticket.py`, `outcomes.py`, `fieldrefs.py`, `raises.py`, `corpus-diff.py`) and their config (`gates.toml`, `checks.toml`). |
 | `bin/test_tools.py`, `bin/test_fieldrefs.py`, `bin/test_pipeline.py` | Self-check scripts for `bin/`. `TESTING.md` maps every check to what it covers. |
 | `cli/` | The `ratified` npm command (`index.mjs`: `init`, `update`, `doctor`, `automations`, `demo`), the demo (`demo.mjs`, with its scripted agents), its tests (`test.mjs`) and the demo recording (`demo.tape`, `record-demo.sh`). `package.json` `files` lists what the package ships. |
 | `docs/` | `scratch-files.md` (scratch file formats), `hosts.md` (Claude Code, T3 Code, Orca) and `design-principles.md` (why the work is split the way it is). |
@@ -34,7 +34,7 @@ There is no install or build step. The Python code uses only the standard librar
 
 | Purpose | Command |
 |---|---|
-| Self-check `checks.py`, `round.py`, `outcomes.py`, `corpus-diff.py`, `raises.py`, `ticket.py` and the hooks | `python3 -I bin/test_tools.py` (prints `ok`) |
+| Self-check `checks.py`, `examples.py`, `round.py`, `outcomes.py`, `corpus-diff.py`, `raises.py`, `ticket.py` and the hooks | `python3 -I bin/test_tools.py` (prints `ok`) |
 | Self-check `fieldrefs.py` | `python3 -I bin/test_fieldrefs.py` (prints `ok`) |
 | Self-check the gate hook | `python3 -I bin/review-gate.py test` (prints `ok`) |
 | Self-check `pipeline.py` | `python3 -I bin/test_pipeline.py` (prints `ok`) |

@@ -43,6 +43,7 @@ sequenceDiagram
 
 Some details shape later steps:
 
+- Between steps 6 and 7, `plan` stops before the first build while a new ticket has no examples, a malformed example or an exemption without approval. This check is newer than the pinned commit, so it has no citation. A ticket that `init` created before the check existed skips it.
 - Every `Ask` that `plan` sees goes into `pipeline.json`. Renaming or deleting the line does not clear it. Only an approved answer does (ratified:bin/pipeline.py:416-424).
 - Repos go one at a time, in `--repo` order. The next repo's builder starts only after the previous repo is CLEAN, so it builds against reviewed code (ratified:bin/pipeline.py:437-440).
 - A repair goes to a delta review first when it changes more than 50 lines or 3 files, or touches a file an earlier repair changed (`ratified:bin/pipeline.py needs_delta`, ratified:bin/pipeline.py:184). A clean delta leads to the final full review (ratified:bin/pipeline.py:520-521).

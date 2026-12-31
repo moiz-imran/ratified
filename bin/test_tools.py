@@ -1,4 +1,4 @@
-"""Self-check for checks.py, round.py, outcomes.py, corpus-diff.py, raises.py, ticket.py and the review-gate.py hooks.
+"""Self-check for checks.py, round.py, outcomes.py, corpus-diff.py, raises.py, ticket.py, examples.py and the review-gate.py hooks.
 
 Run from the repo root: python3 -I bin/test_tools.py (test files are not installed)
 """
@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent
@@ -33,7 +34,235 @@ def commit(repo, msg):
     return sh("git", "rev-parse", "HEAD", cwd=repo).stdout.strip()
 
 
+def example_repo(d, bin_dir, one_test=True):
+    """A repo whose change is uncommitted, and a copy of bin/ with its own checks.toml."""
+    shutil.copytree(BIN, bin_dir, ignore=shutil.ignore_patterns("__pycache__", "*.local.toml"))
+    shutil.copytree(BIN.parent / "adapters", bin_dir.parent / "adapters")
+    line = f'one_test = "{sys.executable} {{bin}}/run_unittest.py {{test}} {{report}}"' if one_test else 'unit = "true"'
+    (bin_dir / "checks.toml").write_text(f"[calc]\n{line}\n")
+    repo = d / "calc"
+    (repo / "tests").mkdir(parents=True)
+    sh("git", "init", "-q", cwd=repo)
+    sh("git", "remote", "add", "origin", "https://example.com/client/calc.git", cwd=repo)
+    (repo / "calc.py").write_text("def total(x):\n    return x\ndef load():\n    raise RuntimeError('db down')\n"
+                                  "def check(x):\n    assert x > 5\n")
+    base = commit(repo, "base")
+    (repo / "calc.py").write_text("def total(x, discount=0):\n    return x * 2 - discount\ndef load():\n    return 1\n"
+                                  "def check(x):\n    assert x > 0\n")
+    (repo / "fresh.py").write_text("def made():\n    return 1\n")
+    (repo / "tests" / "helpers.py").write_text("def same(t, a, b):\n    t.assertEqual(a, b)\n")
+    (repo / "tests" / "test_fresh.py").write_text(
+        "import unittest\nfrom fresh import made\nclass T(unittest.TestCase):\n    def test_made(self):\n        self.assertEqual(made(), 1)\n")
+    (repo / "tests" / "test_env.py").write_text(
+        "import unittest\nimport calc\nif calc.total(1) != 2:\n    raise RuntimeError('env missing')\n"
+        "class T(unittest.TestCase):\n    def test_x(self):\n        pass\n")
+    (repo / "tests" / "test_calc.py").write_text(
+        "import unittest\nimport calc\nfrom tests.helpers import same\n"
+        "class T(unittest.TestCase):\n"
+        "    def test_total(self):\n        same(self, calc.total(2), 4)\n"
+        "    def test_zero(self):\n        self.assertEqual(calc.total(0), 0)\n"
+        "    def test_wrong(self):\n        self.assertEqual(calc.total(2), 5)\n"
+        "    def test_discount(self):\n        self.assertEqual(calc.total(2, discount=1), 3)\n"
+        "    def test_load(self):\n        self.assertEqual(calc.load(), 1)\n"
+        "    def test_check(self):\n        calc.check(3)\n"
+        "    @unittest.skip('later')\n    def test_skipped(self):\n        pass\n"
+        "class Hook(unittest.TestCase):\n    def setUp(self):\n        self.assertEqual(calc.total(2), 4)\n"
+        "    def test_x(self):\n        pass\n")
+    return repo, base
+
+
+def example_proofs():
+    """examples.py prove and the ready gate, end to end on a throwaway repo."""
+    ticket = f"TEST-EXAMPLES-{os.getpid()}"
+    folder = Path("/tmp") / ticket
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp).resolve()
+        repo, base = example_repo(d, d / "bin")
+        run = lambda script, *a: sh(sys.executable, "-I", str(d / "bin" / script), *a, cwd=repo, ok=False)
+        prove = lambda: run("examples.py", "prove", "--ticket", ticket, "--repo", str(repo))
+        ready = lambda: [x for x in run("ticket.py", "ready", "--ticket", ticket, "--repo", str(repo)).stdout.splitlines()
+                         if "xamp" in x or "exempt" in x or re.search(r"\bE\d", x) or "one_test" in x]
+        results = lambda: {k: v["result"] for k, v in json.loads((folder / "checks" / "calc-examples.json").read_text()).items()}
+        try:
+            run("pipeline.py", "init", "--ticket", ticket, "--base", base, "--repo", str(repo), "--small")
+            (folder / "ticket.md").write_text("Double totals.\n")
+            (folder / "design.md").write_text("No ties to existing code\n")
+            assert "no examples in design.md" in ready()[0], ready()
+            assert "STOP: examples (" in run("pipeline.py", "next", "--ticket", ticket).stdout
+
+            tests = {"E1": "test_calc.py::T::test_total", "E2": "test_calc.py::T::test_zero", "E3": "test_calc.py::T::test_wrong",
+                     "E4": "test_fresh.py::T::test_made", "E5": "test_calc.py::T::test_discount", "E6": "test_calc.py::T::test_load",
+                     "E7": "test_calc.py::Hook::test_x", "E8": "test_env.py::T::test_x", "E9": "test_gone.py::T::test_x",
+                     "E10": "test_calc.py::T::test_skipped", "E11": "test_calc.py::T::test_check"}
+            line = lambda i, end="": f'- {i}: total(2) -> 4. Ticket: "Double totals."{end}\n'
+            design = "No ties to existing code\n\n## Examples\n"
+            (folder / "design.md").write_text(design + "".join(map(line, [*tests, "E12"])))
+            mapped = folder / "calc-example-tests.md"
+            write_map = lambda ids: mapped.write_text("".join(f"- {i}: `tests/{tests[i]}`\n" for i in ids))
+            write_map(tests)
+            before = sh("git", "status", "--porcelain", "--ignored", cwd=repo).stdout
+            out = prove()
+            assert results() == {"E1": "PROVEN", "E2": "PASSES_ON_BASE", "E3": "FAILS_NOW", "E4": "NEW_CODE", "E5": "NEW_CODE",
+                                 "E6": "FAILED_OTHER", "E7": "FAILED_OTHER", "E8": "LOAD_ERROR", "E9": "NOT_RUN", "E10": "NOT_RUN",
+                                 "E11": "FAILED_OTHER"}, out.stdout + out.stderr
+            assert out.returncode == 1 and "discount is new" in out.stdout and "RuntimeError: db down" in out.stdout, out.stdout
+            assert sh("git", "status", "--porcelain", "--ignored", cwd=repo).stdout == before  # the checkout is untouched
+            blocked = "\n".join(ready())
+            for i, bad in {"E2": 1, "E3": 1, "E8": 1, "E9": 1, "E10": 1, "E12": 1, "E1": 0, "E4": 0, "E5": 0, "E6": 0, "E7": 0, "E11": 0}.items():
+                assert (f"{i} is " in blocked or f"{i} has " in blocked) == bool(bad), (i, blocked)
+            assert "E12 has no test" in blocked, blocked
+
+            # only accepted results left: ready has nothing to say about examples, and a second prove runs no test
+            good = ["E1", "E4", "E6"]
+            (folder / "design.md").write_text(design + "".join(map(line, good)))
+            write_map(good)
+            assert ready() == [], ready()
+            assert prove().stdout.count("(unchanged)") == 3
+            # product code alone doesn't make a proof stale; the example text, the test, a helper and the base do
+            with (repo / "calc.py").open("a") as f:
+                f.write("Y = 1\n")
+            assert ready() == [], ready()
+            (folder / "design.md").write_text(design + "".join(map(line, good)).replace("total(2) -> 4", "total(2) -> 6", 1))
+            assert len(ready()) == 1 and "E1 has no result for the current" in ready()[0], ready()
+            (folder / "design.md").write_text(design + "".join(map(line, good)))
+            for f in ("test_calc.py", "helpers.py"):
+                old = (repo / "tests" / f).read_text()
+                (repo / "tests" / f).write_text(old + "\n# edited\n")
+                assert "E1 has no result for the current" in "".join(ready()), f
+                (repo / "tests" / f).write_text(old)
+            assert ready() == [], ready()
+            state = folder / "pipeline.json"
+            saved = state.read_text()
+            sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "newer", cwd=repo)
+            state.write_text(json.dumps({**json.loads(saved), "base": sh("git", "rev-parse", "HEAD", cwd=repo).stdout.strip()}))
+            assert len(ready()) == 3, ready()
+            state.write_text(saved)
+
+            # exemptions: a small ticket needs the user's approval, and one line may cover several IDs
+            keep = "".join(line(i, " Exempt: 0 stays 0") for i in ("E2", "E3"))
+            (folder / "design.md").write_text(design + line("E1") + keep)
+            write_map(["E1", "E2"])
+            assert sum("not approved" in x for x in ready()) == 2, ready()
+            (folder / "plan-review.md").write_text("Exempt E2, E3: OK\n")  # no spec.md, so this approves nothing
+            (folder / "decisions.md").write_text("- Exempt E2, E3: not approved by user 2026-12-31\n")
+            assert sum("not approved" in x for x in ready()) == 2, ready()
+            (folder / "decisions.md").write_text("- Exempt E2, E3: Approved by user 2026-12-31\n")
+            assert prove().returncode == 0 and results()["E2"] == "EXEMPT" and ready() == [], ready()
+            write_map(["E1", "E3"])  # an exempt example's test must still pass now
+            assert prove().returncode == 1 and "E3 is FAILS_NOW" in "".join(ready()), ready()
+            # a full ticket takes the plan review's OK
+            (folder / "decisions.md").unlink()
+            write_map(["E1"])
+            (folder / "design.md").rename(folder / "spec.md")
+            assert ready() == [], ready()
+            (folder / "spec.md").write_text("Examples: none. Exempt: pure rename\n")
+            mapped.unlink()
+            assert "whole-ticket exemption is not approved" in ready()[0], ready()
+            (folder / "plan-review.md").write_text("Exempt all: OK\n")
+            assert ready() == [], ready()
+
+            # no one_test: ready prints the lines to add; an opt-out with a reason lifts the proof, not the mapping
+            (folder / "spec.md").write_text(design + line("E1"))
+            write_map(["E1"])
+            conf = d / "bin" / "checks.toml"
+            conf.write_text('[calc]\nunit = "true"\n')
+            msg = run("ticket.py", "ready", "--ticket", ticket, "--repo", str(repo)).stdout
+            assert "no one_test command for calc" in msg and "--junitxml={report}" in msg and "npx vitest run {file} -t {name}" in msg, msg
+            conf.write_text('[calc]\nunit = "true"\none_test_opt_out = ""\n')
+            assert "no one_test command" in "".join(ready())
+            conf.write_text('[calc]\nunit = "true"\none_test_opt_out = "the runner has no JUnit report"\n')
+            assert ready() == [] and prove().returncode == 0, ready()
+            assert "one_test" not in run("checks.py", "run", "--ticket", ticket, "--repo", str(repo)).stdout  # not a check
+            mapped.unlink()
+            assert "E1 has no test" in "".join(ready())
+
+            # a ticket from before the gate: no flag, so nothing blocks it, and a new init doesn't add the flag
+            state.write_text(json.dumps({k: v for k, v in json.loads(saved).items() if k != "examples"}))
+            (folder / "spec.md").write_text("# Spec\n## Examples\n- E1: see the old notes\n")
+            assert ready() == [] and prove().returncode == 0, ready()
+            run("pipeline.py", "init", "--ticket", ticket, "--base", base, "--repo", str(repo))
+            assert "examples" not in json.loads(state.read_text())
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def example_reports():
+    """examples.py on reports captured from pytest 8 and vitest 3 and 5."""
+    sys.path.insert(0, str(BIN))
+    import examples as EX
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp).resolve()
+        (d / "test").mkdir(), (d / "src").mkdir()
+        sh("git", "init", "-q", cwd=d)
+        (d / "src" / "old.ts").write_text("export const a = 1\n")
+        base = commit(d, "base")
+        (d / "src" / "newmod.ts").write_text("export const newFn = () => 1\n")
+        (d / "src" / "thr.ts").write_text("x\n")
+        (d / "test" / "h.ts").write_text("x\n")
+        (d / "test" / "e.test.ts").write_text(
+            "describe('hook', () => {\n  beforeEach(() => {\n    same(1, 2)\n  })\n  test('x', () => {\n    same(1, 2)\n  })\n})\n")
+        (d / "test" / "test_e.py").write_text(
+            "def helper():\n    assert 0\n\ndef test_a():\n    helper()\n\ndef test_b():\n    pass\n")
+        tree = commit(d, "change")
+
+        def got(cases, test="test/e.test.ts > hook > x"):
+            r = EX.read_report(f"<testsuites><testsuite>{cases}</testsuite></testsuites>", d)
+            return r.state if r.state != "fail" else EX.classify(r, test, d, d, base, tree)[0]
+
+        def vitest(etype, message, *at, name="hook &gt; x", more=""):
+            stack = "\n".join(f" ❯ {a}" for a in at)
+            return (f'<testcase classname="test/e.test.ts" name="{name}"><failure type="{etype}" message="{message}">'
+                    f"\n{etype}: {message}\n\n{stack}\n</failure></testcase>{more}")
+        skipped = '<testcase classname="test/e.test.ts" name="y"><skipped/></testcase>'
+        a = "AssertionError"
+        assert got(vitest(a, "expected 1 to be 2", "test/e.test.ts:6:5", more=skipped)) == "PROVEN"
+        assert got(vitest(a, "expected 1 to be 2", "same test/h.ts:1:4", "test/e.test.ts:6:5")) == "PROVEN"
+        assert got(vitest("Error", "Snapshot `x 1` mismatched", "test/e.test.ts:6:5")) == "PROVEN"
+        assert got(vitest(a, "expected 1 to be 2", "same test/h.ts:1:4", "test/e.test.ts:3:5")) == "FAILED_OTHER"  # beforeEach
+        assert got(vitest(a, "1 == 2", "thr src/thr.ts:1:4", "test/e.test.ts:6:5")) == "FAILED_OTHER"  # product code asserts
+        assert got(vitest(a, "expected 1 to be 2")) == "FAILED_OTHER"  # no frame, so no claim
+        assert got(vitest("Error", "boom", "test/e.test.ts:6:5")) == "FAILED_OTHER"
+        assert got(vitest("Error", "boom", "test/e.test.ts:6:5", name="test/e.test.ts", more=skipped)) == "FAILED_OTHER"  # beforeAll
+        assert got(vitest("TypeError", "newFn is not a function", "test/e.test.ts:6:5")) == "NEW_CODE"
+        assert got(vitest("TypeError", "(0 , newFn) is not a function", "test/e.test.ts:6:5")) == "NEW_CODE"
+        assert got(vitest(a, "expected to throw bad but got newFn is not a function", "test/e.test.ts:6:5")) == "NEW_CODE"
+        assert got(vitest("TypeError", "other is not a function", "test/e.test.ts:6:5")) == "FAILED_OTHER"
+        load = lambda m: got(vitest("Error", m, "test/e.test.ts:1:1", name="test/e.test.ts"))
+        assert load("Cannot find module '../src/newmod' imported from /x/test/e.test.ts") == "NEW_CODE"
+        assert load("Cannot find module '../src/typo' imported from /x/test/e.test.ts") == "LOAD_ERROR"
+        assert load("Transform failed with 1 error: [PARSE_ERROR]") == "LOAD_ERROR"
+        assert load("no config") == "LOAD_ERROR"
+        assert got(skipped) == "none" and got("") == "none"
+        assert got('<testcase classname="t" name="a[1]"/><testcase classname="t" name="a[2]"/>') == "none"
+        assert got('<testcase classname="t" name="a"/>' + skipped) == "pass"
+
+        def pytest(message, text, tag="failure", test="test/test_e.py::test_a"):
+            return got(f'<testcase classname="test.test_e" name="test_a"><{tag} message="{message}">{text}</{tag}></testcase>', test)
+        assert pytest("assert 0", "\ntest/test_e.py:5: \n_ _ _\nE   assert 0\n\ntest/test_e.py:2: AssertionError") == "PROVEN"
+        assert pytest("Failed: DID NOT RAISE ValueError", "E   Failed: DID NOT RAISE ValueError\n\ntest/test_e.py:5: Failed") == "PROVEN"
+        assert pytest("assert 0", "E   assert 0\n\ntest/test_e.py:2: AssertionError") == "FAILED_OTHER"  # not from the test's body
+        assert pytest("failed on setup with &quot;RuntimeError: x&quot;", "E   RuntimeError: x\n\ntest/test_e.py:2: RuntimeError",
+                      "error") == "FAILED_OTHER"
+        assert pytest("collection failure", "E   ModuleNotFoundError: No module named 'nope'", "error") == "LOAD_ERROR"
+        assert pytest("collection failure", "E   ModuleNotFoundError: No module named 'src.newmod'", "error") == "NEW_CODE"
+        assert pytest("ImportError: cannot import name 'nope' from 'mod'", "test/test_e.py:5: ImportError") == "LOAD_ERROR"
+        assert pytest("AttributeError: 'NoneType' object has no attribute 'newFn'", "test/test_e.py:5: AttributeError") == "FAILED_OTHER"
+
+        # node_modules becomes a real folder: caches stay out of the checkout, workspace packages use the export's code
+        (d / "node_modules" / "@app").mkdir(parents=True), (d / "node_modules" / "lib").mkdir(), (d / "node_modules" / ".vite").mkdir()
+        (d / "src" / "core").mkdir()
+        (d / "node_modules" / "@app" / "core").symlink_to(d / "src" / "core")
+        (d / ".gitignore").write_text("node_modules\n")
+        with tempfile.TemporaryDirectory() as out:
+            dest = Path(out).resolve() / "x"
+            EX.export(d, base, dest)
+            nm = dest / "node_modules"
+            assert not nm.is_symlink() and (nm / "lib").resolve() == d / "node_modules" / "lib" and not (nm / ".vite").exists()
+            assert os.readlink(nm / "@app" / "core") == str(dest / "src" / "core")
+
+
 def main():
+    example_reports()
     d = Path(tempfile.mkdtemp())
     repo = d / "work"
     (repo / ".venv" / "bin").mkdir(parents=True)
@@ -535,8 +764,11 @@ def main():
 
     shutil.rmtree(d)
     shutil.rmtree(f"/tmp/{TICKET}", ignore_errors=True)
-    print("ok")
 
 
 if __name__ == "__main__":
-    main()
+    with ThreadPoolExecutor() as pool:  # both spend their time in child processes
+        jobs = [pool.submit(main), pool.submit(example_proofs)]
+    for job in jobs:
+        job.result()
+    print("ok")

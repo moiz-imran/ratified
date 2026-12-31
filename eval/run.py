@@ -258,7 +258,9 @@ def install(ref, home, trial_dir, case, args):
         roles += [f"[{section}]", *([f"agent = {toml_value(agent)}"] if agent else []),
                   *([f"model = {toml_value(model)}"] if model else []), f"effort = {toml_value(effort)}"]
     (aw / "bin" / "roles.local.toml").write_text("\n".join(roles) + "\n")
-    checks = case.get("checks") or {}
+    checks = dict(case.get("checks") or {})
+    if (aw / "bin" / "examples.py").exists():  # an older ref would run this line as a check
+        checks.setdefault("one_test", "python3 {bin}/run_unittest.py {test} {report}")
     (aw / "bin" / "checks.local.toml").write_text(
         "\n".join([f"[{case['id']}]", *(f"{k} = {toml_value(v)}" for k, v in checks.items())]) + "\n")
     # The gate's archive() scans the real /tmp: match only trial folders, which carry .eval-trial and are skipped.
@@ -458,6 +460,9 @@ def setup_workflow_checkpoint(case, trial_dir, repo, env, ticket, args):
     meta_file = case["dir"] / "checkpoint" / "meta.json"
     meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
     folder = SCRATCH / ticket
+    state = json.loads((folder / "pipeline.json").read_text())
+    state.pop("examples", None)  # a checkpoint is a ticket already in progress, so the example gate stays off
+    (folder / "pipeline.json").write_text(json.dumps(state))
     (folder / "ticket.md").write_text((case["dir"] / "prompt.md").read_text())
     (folder / "decisions.md").write_text(meta.get("decisions") or (
         "- D1. Implement the ticket without extra behavior.\n"

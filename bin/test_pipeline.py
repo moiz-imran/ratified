@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline as P
 import ticket as T
 
+import examples as EX
+
 
 def roles_file_fits_the_guard():
     """The Workflow Guard plugin (its own repo) reads roles.toml line by line, not with a TOML parser."""
@@ -28,6 +30,102 @@ def roles_file_fits_the_guard():
         elif m := re.fullmatch(r'(\w+)\s*=\s*(?:"([^"]*)"|(\[.*\]))', line):
             cur[m[1]] = re.findall(r'"([^"]*)"', m[3]) if m[3] else m[2]
     assert roles == tomllib.loads(text), "keep one-line values in roles.toml, or change the Workflow Guard parser too"
+
+
+def examples_gate(d):
+    """Examples in the briefs, per slice and per repo, and the reviewer's list."""
+    repos = []
+    for name in ("web", "api"):
+        r = (d / name).resolve()
+        r.mkdir()
+        git = lambda *a, r=r: subprocess.run(["git", "-C", r, "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                                             capture_output=True, text=True).stdout.strip()
+        git("init", "-q"), git("remote", "add", "origin", f"git@github.com:o/{name}.git")
+        (r / "a.py").write_text("x = 1\n")
+        git("add", "-A"), git("commit", "-qm", "base")
+        repos.append(str(r))
+        base = git("rev-parse", "HEAD")
+        subprocess.run(["git", "-C", r, "update-ref", "refs/heads/start", base], check=True)
+    web, api = repos
+    folder = d / "EX-1"
+    (folder / "checks").mkdir(parents=True)
+    (folder / "ticket.md").write_text("Add followers.\n"), (folder / "plan-review.md").write_text("ok\n")
+    s = {"base": "start", "repos": repos, "related": [], "small": False, "slices": {web: ["schema", "ui"]}, "examples": True}
+    plan = lambda: P.plan("EX-1", folder, s, False)
+    spec = lambda text: (folder / "spec.md").write_text(text)
+
+    # the first build waits for well-formed examples with known tags and approved exemptions
+    spec("# Spec\n")
+    assert plan()[1] == "examples" and "no examples in spec.md" in plan()[2], plan()[:3]
+    good = """# Spec
+## Examples
+- E1 [web/schema]: none -> a follower. Ticket: "Add followers."
+- E2 [web/ui]: a follower -> shown
+  in the list. Ask 1
+- **E3** [web]: both -> a page. Ticket: "Add followers."
+- E4 [api]: empty -> 204. Ticket: "Add followers." Exempt: already so
+## Contracts
+- E9: not an example
+"""
+    spec(good + "- Ask 1: which list? Recommend: the main one.\n")
+    assert plan()[1] == "ask", plan()[:3]
+    (folder / "decisions.md").write_text("- Ask 1: main. Approved by user 2026-12-31\n")
+    assert plan()[1] == "examples" and "exemption of E4 is not approved" in plan()[2], plan()[:3]
+    (folder / "plan-review.md").write_text("- Exempt E4: OK\n")
+    for old, new, want in (("[web/ui]", "[web/db]", "E2 tag [web/db]"), ("[api]", "", "E4 tag []"), ("E2 [", "E1 [", "E1 is used twice"),
+                           ("none -> a follower", "a follower", "E1 needs"), (" Ask 1\n", "\n", "E2 names no source"),
+                           ("Exempt: already so", "Exempt:", "empty Exempt reason")):
+        spec(good.replace(old, new, 1))
+        assert plan()[1] == "examples" and want in plan()[2], (want, plan()[:3])
+    spec(good)
+    assert [e.id for e in EX.parse(folder)[0]] == ["E1", "E2", "E3", "E4"] and "in the list" in EX.parse(folder)[0][1].text
+
+    # a slice's builder and gate see only that slice's examples; one for the whole repo waits for the last slice
+    out = plan()
+    assert out[:2] == (0, "build schema") and "due now (E1)" in "\n".join(out[4]) and "examples.py prove" in "\n".join(out[4]), out
+    due = lambda r: [(e.id, b) for e, b in EX.due(folder, s, r)]
+    git = lambda *a: subprocess.run(["git", "-C", web, "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                                    capture_output=True, text=True).stdout.strip()
+    start = git("rev-parse", "start")
+    assert due(web) == [("E1", start)] and [i for i, _ in due(api)] == ["E4"], (due(web), due(api))
+    git("commit", "-q", "--allow-empty", "-m", "schema")
+    done = git("rev-parse", "HEAD")
+    s["slice_done"] = {web: {"schema": done}}
+    assert due(web) == [("E1", start), ("E2", done), ("E3", start)], due(web)
+
+    # ready: each due example needs a test, except an approved exempt one; a missing one_test prints what to add
+    (folder / "pipeline.json").write_text(json.dumps(s))
+    (folder / "web-example-tests.md").write_text("- E1: `tests/test_a.py::test_a`\n- E2: tests/test_a.py::test_b\n- E7: tests/t.py::x\n")
+    tree = T.working_tree(web)
+    out = "\n".join(EX.problems(folder, web, tree))
+    assert "E3 has no test" in out and "maps E7, which" in out and "one_test = " in out and EX.problems(folder, api, tree) == [], out
+
+    # the reviewer sees each example beside its test, result and failure, and is told what is unproven
+    EX_config, EX.config = EX.config, lambda name: ("run {test}", None)
+    try:
+        assert "E1 has no result" in "\n".join(EX.problems(folder, web, tree))
+        (folder / "checks" / "web-examples.json").write_text(json.dumps({
+            "E1": {"key": "k", "result": "PROVEN", "message": "assert 0 == 1"},
+            "E2": {"key": "k", "result": "NEW_CODE", "message": "shown is new; no shown"}}))
+        text = "\n".join(EX.brief(folder, s, web))
+        assert "- E1: none -> a follower" in text and "Test: tests/test_a.py::test_a | Result: PROVEN | Failure on the base: assert 0 == 1" in text, text
+        assert "Result: NEW_CODE (unproven)" in text and "changed expected result is Blocking" in text, text
+        EX.config = lambda name: (None, "no JUnit report")
+        assert "Nothing was proven: web opts out of the example proof (no JUnit report)" in "\n".join(EX.brief(folder, s, web))
+    finally:
+        EX.config = EX_config
+
+    # a pure refactor is one line, and a ticket from before the gate is never stopped
+    spec("Examples: none. Exempt: rename only\n")
+    s.pop("slice_done"), s.pop("slices")
+    assert plan()[1] == "examples" and "whole-ticket exemption" in plan()[2], plan()[:3]
+    (folder / "plan-review.md").write_text("Exempt all: OK\n")
+    assert plan()[1] == "build" and "examples.py prove" not in "\n".join(plan()[4]), plan()
+    assert "Nothing was proven. Reason: rename only" in EX.brief(folder, s, web)[0]
+    s.pop("examples")
+    (folder / "pipeline.json").write_text(json.dumps(s))
+    spec("# Spec\n## Examples\nSee the ticket.\n")
+    assert plan()[1] == "build" and EX.brief(folder, s, web) == [] and EX.problems(folder, web, tree) == [], plan()[:3]
 
 
 def main():
@@ -397,6 +495,8 @@ def main():
             (folder / "demo-repo-round-5.tree").write_text(tree5)
             (folder / "checks" / "demo-repo-result.json").write_text(json.dumps({"tree": tree5, "ok": True}))
             assert phase() == (0, "review r5"), phase()
+
+            examples_gate(Path(d))
 
             # sliced repo: each slice builds, reviews to CLEAN, commits, advances base, then runs final integration review
             s_dir = (Path(d) / "sliced-repo").resolve()
