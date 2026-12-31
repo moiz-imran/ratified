@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
-  appendFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
+  appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
   symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,11 +20,18 @@ execFileSync('tar', ['-xzf', join(TMP, packed.filename), '-C', TMP]);
 const PKG = join(TMP, 'package');
 const GATE = '.ratified/bin/review-gate.py';
 
+/** A fake `orca`, so no test reads this machine's automations. It prints $ORCA_LIST or $ORCA_RUNS_<id>, and fails without one. */
+mkdirSync(join(TMP, 'bin'));
+writeFileSync(join(TMP, 'bin/orca'), `#!/bin/sh
+case "$2" in list) out=$ORCA_LIST;; runs) eval "out=\\$ORCA_RUNS_$4";; esac
+[ -n "$out" ] && printf '%s' "$out"
+`, { mode: 0o755 });
+
 let homes = 0;
 function home(...agents) {
   const dir = join(TMP, `home${homes++}`);
   for (const agent of ['.claude', '.codex', ...agents]) mkdirSync(join(dir, agent), { recursive: true });
-  const env = { ...process.env, HOME: dir };
+  const env = { ...process.env, HOME: dir, PATH: `${join(TMP, 'bin')}:${process.env.PATH}` };
   delete env.CLAUDE_CONFIG_DIR;
   delete env.CODEX_HOME;
   const cli = (args, pkg = PKG) => {
@@ -77,6 +84,8 @@ test('init installs once, keeps existing config, and the installed scripts run',
   const first = h.cli('init');
   assert.equal(first.status, 0, first.out);
   assert.match(first.out, /run \/hooks and trust/);
+  assert.match(first.out, /^Installed ratified [\d.]+\n\nwrote +\d+ workflow and skill files\n/);
+  assert.match(first.out, /saved +the old version of 3 files, as <file>\.bak-\d+\n/);
 
   const claude = JSON.parse(h.read('.claude/settings.json'));
   assert.equal(claude.model, 'opus');
@@ -95,6 +104,8 @@ test('init installs once, keeps existing config, and the installed scripts run',
   const again = h.cli('init');
   assert.equal(again.status, 0, again.out);
   assert.match(again.out, /Nothing to change/);
+  assert.match(again.out, /is already installed\. Check it: `ratified doctor`\n$/);
+  assert.doesNotMatch(again.out, /Next steps/);
   assert.deepEqual(h.tree(), tree);
 
   const scripts = spawnSync('python3', ['-I', '-B', h.path('.ratified/bin/pipeline.py'), '--help'], { env: h.env, encoding: 'utf8' });
@@ -127,7 +138,12 @@ test('update replaces our files, keeps edits and private files, and removes drop
   assert.match(h.read('.ratified/bin/gates.local.toml'), /~\/x/);
   assert.ok(!existsSync(h.path('.claude/skills/review-rubric')));
 
-  assert.match(h.cli('update').out, /npx ratified@latest update/); // an old cached copy must not downgrade
+  assert.match(h.cli('doctor').out, /FAIL ~\/\.ratified matches this command \([^)]*\): run `npm install -g ratified@latest`/);
+  const newest = release('9.9.10', () => {});
+  assert.match(h.cli('doctor', newest).out, /FAIL ~\/\.ratified matches this command \(9\.9\.10\): run `ratified update`/);
+  assert.doesNotMatch(h.cli('doctor', next).out, /matches this command/);
+
+  assert.match(h.cli('update').out, /npm install -g ratified@latest`, then `ratified update`/); // an old cached copy must not downgrade
 
   assert.equal(h.cli('update --force', next).status, 0);
   assert.match(h.read('.ratified/bin/roles.toml'), /new \$& text\n$/);
@@ -250,6 +266,56 @@ test('a damaged install record is reported without a stack trace', () => {
   }
 });
 
+test('instructions that Claude Code imports count as present', () => {
+  const h = home();
+  h.write('.claude/CLAUDE.md', '@~/notes/main.md\n');
+  h.write('notes/main.md', 'Read @rules.md and @main.md first.\n');
+  h.write('notes/rules.md', 'Follow ~/.ratified/delegation.md.\n');
+  const { status, out } = h.cli('init');
+  assert.equal(status, 0, out);
+  assert.match(out, /note +~\/\.claude\/CLAUDE\.md: already mentions this workflow/);
+  assert.equal(h.read('.claude/CLAUDE.md'), '@~/notes/main.md\n');
+  assert.match(h.cli('doctor').out, /ok +Claude Code: instructions/);
+  h.write('notes/main.md', 'Not imports: `@rules.md`, @missing.md\n```\n@rules.md\n```\n');
+  assert.match(h.cli('doctor').out, /FAIL Claude Code: instructions/);
+  h.write('notes/main.md', 'Read ~/agent-workflow/delegation.md.\n');
+  assert.match(h.cli('init').out, /CHECK +~\/\.claude\/CLAUDE\.md: names the old folder/);
+});
+
+test('a missing or old python3 stops init, and the message says how to fix it', () => {
+  const h = home();
+  const bin = h.path('only');
+  h.write('only/python3', '#!/bin/sh\necho 3.9.6\nexit 1\n');
+  chmodSync(join(bin, 'python3'), 0o755);
+  h.env.PATH = bin;
+  const before = h.tree();
+  const old = h.cli('init');
+  assert.equal(old.status, 1);
+  assert.match(old.out, /found 3\.9\.6\)\. Install it from python\.org/);
+  h.write('only/python', '#!/bin/sh\necho 3.12.1\n');
+  chmodSync(join(bin, 'python'), 0o755);
+  assert.match(h.cli('init').out, /`python` is 3\.12\.1, but the workflow calls `python3`/);
+  rmSync(join(bin, 'python3'));
+  assert.match(h.cli('init').out, /found none\)\. `python` is 3\.12\.1/);
+  rmSync(join(bin, 'python'));
+  assert.deepEqual(h.tree(), before.filter((f) => f !== 'only/python3'));
+});
+
+test('doctor counts the problems, and uses colour only in a terminal', () => {
+  const h = home();
+  const plain = h.cli('doctor');
+  assert.equal(plain.status, 1);
+  assert.match(plain.out, /FAIL ~\/\.ratified is not installed[^\n]*\n\n1 problem\n$/);
+  const terminal = (env) => spawnSync('python3', ['-I', '-c', 'import pty, sys; pty.spawn(sys.argv[1:])', process.execPath, join(PKG, 'cli/index.mjs'), 'doctor'],
+    { env, encoding: 'utf8' }).stdout;
+  const { CI, NO_COLOR, ...env } = h.env;
+  assert.match(terminal(env), /\x1b\[31mFAIL\x1b\[0m/);
+  assert.doesNotMatch(terminal({ ...env, NO_COLOR: '1' }), /\x1b\[3/);
+  h.cli('init');
+  assert.match(terminal(env), /\.\.\.  review gate self-test[^\r\n]*\r\x1b\[K[^\n]*ok[^\n]*review gate self-test/);
+  assert.doesNotMatch(h.cli('doctor').out, /\.\.\.  |\x1b/);
+});
+
 test('doctor fails when hooks are off, and ignores the files of an agent that is gone', () => {
   const h = home();
   h.write('.claude/settings.json', '{"disableAllHooks": true}');
@@ -263,6 +329,55 @@ test('doctor fails when hooks are off, and ignores the files of an agent that is
   assert.equal(status, 1);
   assert.match(out, /FAIL Claude Code: hooks are on: remove disableAllHooks/);
   assert.match(out, /ok +installed files present/);
+});
+
+test('doctor reports the workflow automations whose last run failed', () => {
+  const h = home();
+  h.cli('init');
+  assert.match(h.cli('doctor').out, /Orca automations were not checked: .*Is Orca running/);
+
+  const precheck = { command: 'python3 -I ~/.ratified/adapters/orca/due.py digest' };
+  const check = { exitCode: 1, timedOut: false, error: null, stderr: '' };
+  const skipped = (change) => ({ status: 'skipped_precheck', error: 'why', precheckResult: { ...check, ...change } });
+  const runs = {
+    denied: { status: 'dispatch_failed', error: 'why' },
+    slow: skipped({ exitCode: null, timedOut: true }),
+    crashed: skipped({ stderr: 'Traceback (most recent call last):' }),
+    broken: skipped({ exitCode: 2 }),
+    idle: skipped({}),
+    done: { status: 'completed', error: null },
+    fresh: null,
+    disabled: { status: 'dispatch_failed', error: 'why' },
+    other: { status: 'dispatch_failed', error: 'why' },
+  };
+  h.env.ORCA_LIST = JSON.stringify({ result: { automations: Object.keys(runs).map((id) => ({
+    id, name: id, enabled: id !== 'disabled', prompt: 'x', precheck: id === 'other' ? null : precheck })) } });
+  for (const [id, last] of Object.entries(runs)) {
+    h.env[`ORCA_RUNS_${id}`] = JSON.stringify({ result: { runs: last ? [{ ...last, createdAt: 1798552916370 }] : [] } });
+  }
+  const { status, out } = h.cli('doctor');
+  assert.equal(status, 1);
+  const names = (word) => [...out.matchAll(new RegExp(`^${word} +automation (\\w+):`, 'gm'))].map((m) => m[1]);
+  assert.deepEqual(names('FAIL'), ['denied', 'slow', 'crashed', 'broken'], out);
+  assert.deepEqual(names('ok'), ['idle', 'done', 'fresh'], out);
+  assert.match(out, /FAIL automation denied: last run [^\n]*: why\n/);
+});
+
+test('automations lists them, and creates only the named one that Orca does not have', () => {
+  const h = home();
+  assert.match(h.cli('automations').out, /automations\.py is missing\. Run `ratified init`/);
+  h.cli('init');
+  h.env.ORCA_LIST = JSON.stringify({ result: { automations: [{ name: 'Workflow digest' }] } });
+  const list = h.cli('automations');
+  assert.equal(list.status, 0, list.out);
+  assert.match(list.out, /digest +in Orca .*\npr-comments +missing/);
+  const { status, out } = h.cli('automations digest human-rows --workspace path:/x --dry-run');
+  assert.equal(status, 0, out);
+  assert.match(out, /digest: Orca already has/);
+  assert.match(out, /orca automations create --name 'Human review rows' [^]* --workspace path:\/x\n/);
+  assert.equal(h.cli('automations human-rows').status, 1); // the fake Orca refuses `create`, and the failure reaches the shell
+  assert.equal(h.cli('automations nope').status, 2);
+  assert.equal(h.cli('doctor --workspace x').status, 2);
 });
 
 test('a Git checkout is refused, also through a symlink', () => {
@@ -335,6 +450,9 @@ test('--host selects T3 once, and bad arguments fail', () => {
   assert.equal(h.cli('update --host t3').status, 2);
   assert.equal(h.cli('init --nope').status, 1);
   assert.equal(h.cli('init --fast').status, 2);
+  const unknown = h.cli('foo');
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.out, /unknown command "foo"/);
   assert.match(home().cli('update').out, /ratified init/);
 });
 

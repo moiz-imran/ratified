@@ -58,7 +58,7 @@ const CODE = {
 const FINDING = { id: 'F1', severity: 'Blocking', file: 'invoice.py:3',
   summary: 'A discount larger than the order makes the total negative.', requirement: false };
 
-function style(enabled) {
+export function style(enabled) {
   const paint = (code) => (text) => (enabled ? `\x1b[${code}m${text}\x1b[0m` : text);
   return { bold: paint('1'), dim: paint('2'), red: paint('31'), green: paint('32'), yellow: paint('33'), cyan: paint('36') };
 }
@@ -82,7 +82,7 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
 
   for (const [bin, args] of [['git', ['--version']], ['python3', ['-I', '-c', 'import sys; sys.exit(sys.version_info < (3, 11))']]]) {
     const p = spawnSync(bin, args, { encoding: 'utf8' });
-    if (p.error || p.status !== 0) throw new DemoError(bin === 'git' ? 'git is not on PATH' : 'python3 must be 3.11 or newer');
+    if (p.error || p.status !== 0) throw new DemoError(bin === 'git' ? 'git is not on PATH' : 'python3 must be 3.11 or newer. Install it from python.org, then run this again');
   }
 
   const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -250,7 +250,7 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
     await say('- roles.local.toml: which agent and model plays each role');
     await say('- gates.local.toml: which repos are gated');
     await say('- checks.local.toml: the checks each repo runs before a review');
-    await say(`Install it with ${c.cyan('npx ratified init')}. These files live in ~/.ratified/bin/.`);
+    await say(`Install it with ${c.cyan('npm install -g ratified && ratified init')}. These files live in ~/.ratified/bin/.`);
     if (keep) await say(c.dim(`Kept ${work} and ${join(SCRATCH, ticket)}`));
     return 0;
   } catch (e) {
