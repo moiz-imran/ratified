@@ -153,7 +153,9 @@ Then finish by hand:
 
 To move to a newer version, run `npm install -g ratified@latest`, then `ratified update`. `ratified doctor` tells you if you forgot the second step. The update keeps any file you edited and tells you about it. `--force` replaces those files after it saves a copy of each.
 
-**After an update that adds `examples.py`:** new tickets need one more line per repo in `bin/checks.local.toml`, or `ticket.py ready` refuses the first review round. Add the line for the repo's test runner under its section:
+**After an update that adds `examples.py`:** most repos need no change. `examples.py` has to run one test at a time, and it works out that command when one of the repo's checks starts `pytest`, `vitest` or `unittest` directly, for example `{python} -m pytest`, `uv run pytest` or `npx vitest`. `examples.py prove` prints the command it worked out.
+
+Add a line when the repo hides its runner behind `npm test`, `make test` or `poetry run`, uses two of these runners, uses another runner, or needs extra options such as `--config`. Without a command, `ticket.py ready` refuses the first review round of a new ticket. The line goes under the repo's section in `bin/checks.local.toml`, and it always wins over the one `examples.py` works out:
 
 ```toml
 [your-repo]
@@ -186,7 +188,7 @@ Use this route to work from a Git checkout. `ratified` refuses to write into one
    python3 -I ~/.ratified/bin/review-gate.py test
    ```
 6. **Choose the gated repos** in `bin/gates.local.toml`, which extends [`bin/gates.toml`](bin/gates.toml). Every repo with an origin is gated by default. Add personal repos to `ignore_origins` or `ignore_paths`, or set `gate_origins` to gate only your organisations (`github.com/your-org/*`).
-7. **Describe each repo's checks** in `bin/checks.local.toml`, in the format of [`bin/checks.toml`](bin/checks.toml): lint, type check and a unit-test command that takes `{tests}` or `{changed}`. Add `one_test`, the command that runs one named test and writes a JUnit report. `examples.py` uses it to show that each example's test fails without the change.
+7. **Describe each repo's checks** in `bin/checks.local.toml`, in the format of [`bin/checks.toml`](bin/checks.toml): lint, type check and a unit-test command that takes `{tests}` or `{changed}`. `examples.py` also runs one test at a time, to show that each example's test fails without the change. It works that command out when a check starts `pytest`, `vitest` or `unittest` directly. Otherwise add it as `one_test`.
 8. **Pick a route for child agents** from [`docs/hosts.md`](docs/hosts.md): the Codex plugin or `codex exec` in plain Claude Code, or your orchestrator app's own delegation.
 9. **Optional, per client:** copy [`clients/example/review.md`](clients/example/review.md) to `clients/<origin owner>/review.md`. Without one, reviews use the generic rubric and the baselines in `standards/`.
 
