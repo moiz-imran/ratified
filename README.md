@@ -19,7 +19,7 @@ It isn't a framework. It's a playbook, a few skills, standards files, templates 
 Each stage has an exit rule. The work stays in the stage until the rule is met.
 
 1. **Plan.** A read-only planner maps the code and writes the spec. *Exit: you have answered every open question.*
-2. **Build.** A builder writes the code and its tests. *Exit: lint, type check and the tests that touch the change show no new failures on this exact tree.*
+2. **Build.** A builder writes the code and its tests. Each ticket example gets a test, which also runs on the old code. If it already passes there, the review round is refused, unless the example has an approved exemption. *Exit: lint, type check and the tests that touch the change show no new failures on this exact tree.*
 3. **Review.** A fresh reviewer checks the pinned snapshot, and findings go back to the builder. *Exit: a full review leaves 0 Blocking and 0 Should-fix findings. If the same problem keeps coming back, or a repo needs more than 10 rounds, the loop stops and you decide.*
 4. **Your read.** You read the change on a generated review page. *Exit: you accept it. No script checks this one.*
 5. **Push.** A hook compares the code with the review receipt. *Exit: they match. After any later edit, the push is blocked again.*
