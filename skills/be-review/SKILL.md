@@ -53,7 +53,7 @@ Return compact evidence-backed findings and one JSON summary; omit the walkthrou
 {"mode":"internal","target":"owner/repo#number or working tree","revision":"head/base SHAs or snapshot identity","complete":false,"blocking":null,"should_fix":null,"nit":null,"question":null,"unverified":["missing source or check"]}
 ```
 
-`complete=true` only after all required sources and checks are covered for the reported revision; zero means reviewed and clear, never unknown. Include file:line, severity, evidence and a concrete fix for each finding; distinguish unresolved prior findings from new ones.
+`complete=true` only after all required sources and checks are covered for the reported revision; zero means reviewed and clear, never unknown. Include file:line, severity, evidence and a concrete fix for each finding; distinguish unresolved prior findings from new ones. In a full review, include the `Quiet paths` list (Review dimensions, Operations).
 
 ## Workflow
 
@@ -126,6 +126,11 @@ Internal mode skips this section entirely.
 - **Reuse and simplification:** duplication an existing helper or interface covers; over-engineering.
 - **Efficiency:** N+1 queries, recomputation, over-fetching.
 - **Tests:** baseline §7 plus the repo's test conventions.
+- **Operations:** baseline §9. In a full review, list every path the change adds or alters that skips work, waits or gives up. Include holds, retries, timeouts, caught errors, ignored input and early returns that drop work. Leave out a guard that only ends a call with nothing to do.
+  - For each path, give `path:line` and the signal that shows it: the metric and its alarm, or the failed run and its alarm. Write `none` when there is no signal. A log line alone is not a signal.
+  - For each wait, also give its bound and the shortest time limit around it. A wait that is longer than that limit never finishes.
+  - Judge each `none` and each wait that has no bound or does not fit its limit under baseline §9 and the severity rules below. A decision that allows the path does not excuse a missing signal, unless the decision accepts the missing signal.
+  - Put the list under `Quiet paths` in the report. On a ticket, put it in the verdict's `summary`, on one line. Write `Quiet paths: none` when the change has no such path.
 - **Contracts:** baseline §3. Review the API itself, not only the code: the bar is sound resource modelling, not "works for the current frontend". Escalate to Blocking for a canonical or long-lived contract.
 - **Related repos:** a change that crosses into another repo is checked against that repo's code: its `Checkout:` line when the ticket changes it too, otherwise the brief's `Related:` line, otherwise the add-on's related repos. Record its HEAD and whether it is dirty. No checkout means the contract is unverified and the review incomplete.
 - **Conventions:** commit title, branch name and ticket link as the repo or add-on defines them. Ask for the ticket if the PR doesn't reference one; never invent one.
@@ -168,6 +173,8 @@ Blocking
   - path/to/file.py:42 — <one line> (refs: <doc/rule>) → <fix>
 Should-fix
 Nit / Question
+
+Quiet paths: <path:line: what it skips or waits for → metric and alarm, failed run and alarm, or none> | none
 
 Summary: <2–3 lines>.
 ```
