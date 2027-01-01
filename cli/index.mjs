@@ -34,6 +34,7 @@ const RECORD = join(ROOT, '.install.json');
 const PAYLOAD = ['bin', 'skills', 'templates', 'standards', 'docs', 'adapters', 'clients',
   'ticket-workflow.md', 'delegation.md', 'README.md', 'LICENSE'];
 const GATE = '.ratified/bin/review-gate.py';
+const LAUNCHER = 'bin/ratified-python';
 // Setups made by hand before this package used ~/agent-workflow. Their settings are the user's to move.
 const OLD_ROOT = '~/agent-workflow/';
 const namesOldRoot = (text) => ['~', '$HOME', '${HOME}', HOME].some((home) => text.includes(`${home}/agent-workflow/`));
@@ -50,6 +51,7 @@ class Stop extends Error {}
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const show = (path) => (path.startsWith(HOME + sep) ? `~${path.slice(HOME.length)}` : path);
 const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' });
+const python = (...args) => run(join(PKG, LAUNCHER), args);
 const onPath = (bin) => run('sh', ['-c', 'command -v "$1"', 'sh', bin]).status === 0;
 const isLink = (path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 const isCheckout = () => existsSync(join(ROOT, '.git'));
@@ -99,22 +101,15 @@ function findBlock(text) {
 
 function readToml(path) {
   const code = 'import json,sys,tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], "rb")), default=str))';
-  const p = run('python3', ['-I', '-c', code, path]);
+  const p = python('-I', '-c', code, path);
   if (p.status !== 0) throw new Stop(`${show(path)} is not valid TOML (${p.stderr.trim().split('\n').pop()})`);
   return JSON.parse(p.stdout);
 }
 
-/** The workflow's hooks and scripts call `python3` by name, so a `python` that works is not enough. */
+/** Checked through the launcher, so this is the Python the hooks will get. Returns its version. */
 function requirePython() {
-  const version = (bin) => run(bin, ['-I', '-c', 'import sys; print(sys.version.split()[0]); sys.exit(sys.version_info < (3, 11))']);
-  const p = version('python3');
-  if (p.status !== 0) {
-    const other = version('python');
-    const fix = other.status === 0
-      ? `\`python\` is ${other.stdout.trim()}, but the workflow calls \`python3\`. Make \`python3\` run that version`
-      : `Install it from python.org${process.platform === 'darwin' ? ' or with `brew install python`' : ' or with your package manager'}`;
-    throw new Stop(`python3 must be 3.11 or newer (found ${p.stdout?.trim() || 'none'}). ${fix}, then run this again`);
-  }
+  const p = python('-I', '-c', 'import sys; print(sys.version.split()[0])');
+  if (p.status !== 0) throw new Stop(p.stderr?.trim() || p.error.message);
   return p.stdout.trim();
 }
 
@@ -484,7 +479,7 @@ function doctor() {
     console.log(`\n${problems ? c.red(`${problems} problem${problems > 1 ? 's' : ''}`) : c.green('No problems')}`);
     return problems ? 1 : 0;
   };
-  report(true, `python3 ${requirePython()}`);
+  report(true, `Python ${requirePython()}`);
   report(onPath('git'), 'git on PATH');
 
   const agents = findAgents();
@@ -505,10 +500,10 @@ function doctor() {
   }
 
   waiting('review gate self-test (a few seconds)');
-  const gate = run('python3', ['-I', '-B', join(ROOT, 'bin', 'review-gate.py'), 'test']);
+  const gate = python('-I', '-B', join(ROOT, 'bin', 'review-gate.py'), 'test');
   report(gate.status === 0, 'review gate self-test', gate.stderr?.trim().split('\n').pop());
   waiting('pipeline.py loads the roles and the host');
-  const pipeline = run('python3', ['-I', '-B', join(ROOT, 'bin', 'pipeline.py'), '--help']);
+  const pipeline = python('-I', '-B', join(ROOT, 'bin', 'pipeline.py'), '--help');
   report(pipeline.status === 0, 'pipeline.py loads the roles and the host', pipeline.stderr?.trim().split('\n').pop());
 
   const host = planHost();
@@ -548,7 +543,7 @@ function automations(names, { workspace, 'dry-run': dryRun }) {
   const script = join(ROOT, 'adapters', 'orca', 'automations.py');
   if (!existsSync(script)) throw new Stop(`${show(script)} is missing. Run \`ratified ${existsSync(RECORD) ? 'update' : 'init'}\` first`);
   const args = ['-I', '-B', script, ...names, ...(workspace ? [`--workspace=${workspace}`] : []), ...(dryRun ? ['--dry-run'] : [])];
-  return spawnSync('python3', args, { stdio: 'inherit' }).status ?? 1;
+  return spawnSync(join(PKG, LAUNCHER), args, { stdio: 'inherit' }).status ?? 1;
 }
 
 const COMMANDS = ['init', 'update', 'doctor', 'automations', 'demo'];

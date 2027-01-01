@@ -183,7 +183,7 @@ EXAMPLES = ("Add an Examples section: 3 to 8 lines, at least one for each behavi
             "'Examples: none. Exempt: <reason>' instead. ")
 EXAMPLE_TESTS = ("Turn each example in {source} that is due now ({ids}) into one test, and record it as '- E1: <test ID>' in "
                  "{folder}/{name}-example-tests.md. Never change an expected result: when one looks wrong, stop with "
-                 "NEEDS_DECISION. Then run python3 -I ~/.ratified/bin/examples.py prove --ticket {ticket} --repo {repo}. ")
+                 "NEEDS_DECISION. Then run ~/.ratified/bin/ratified-python -I ~/.ratified/bin/examples.py prove --ticket {ticket} --repo {repo}. ")
 PLAYBOOK = "~/.ratified/ticket-workflow.md"
 READ_ALL = f"Read {PLAYBOOK} first and follow your role in it."
 # Builders and planners read only their sections: the rest of the playbook is the orchestrator's.
@@ -461,7 +461,7 @@ def plan(ticket, folder, s, final, write=True):
     if cur_slice and n > last_slice_round and clean_now(folder, r, (st, n)):
         return 2, f"slice-done {cur_slice}", (
             f"{name} slice {cur_slice} is CLEAN: commit slice {cur_slice} in {r} and run "
-            f"`python3 -I ~/.ratified/bin/pipeline.py advance-slice --ticket {ticket} --repo {r}`"), None, []
+            f"`~/.ratified/bin/ratified-python -I ~/.ratified/bin/pipeline.py advance-slice --ticket {ticket} --repo {r}`"), None, []
     if cur_slice:
         idx = all_s.index(cur_slice)
         eff_base = s_done[all_s[idx - 1]] if idx > 0 else s["base"]
@@ -1003,10 +1003,10 @@ def main():
             rnd = phase.removeprefix("review r")
             rname = T.repo_name(checkout)
             if task:
-                print(f"then: python3 -I ~/.ratified/bin/pipeline.py set --ticket {a.ticket}{task}")
-            print(f"after reviewer finishes: python3 -I ~/.ratified/bin/pipeline.py record-review --ticket {a.ticket} --repo {checkout} --round {rnd} --verdict {folder}/{rname}-round-{rnd}-verdict.json")
+                print(f"then: ~/.ratified/bin/ratified-python -I ~/.ratified/bin/pipeline.py set --ticket {a.ticket}{task}")
+            print(f"after reviewer finishes: ~/.ratified/bin/ratified-python -I ~/.ratified/bin/pipeline.py record-review --ticket {a.ticket} --repo {checkout} --round {rnd} --verdict {folder}/{rname}-round-{rnd}-verdict.json")
         elif task or is_build:
-            print(f"then: python3 -I ~/.ratified/bin/pipeline.py set --ticket {a.ticket}{task}"
+            print(f"then: ~/.ratified/bin/ratified-python -I ~/.ratified/bin/pipeline.py set --ticket {a.ticket}{task}"
                   + (f" --builder {HOST['worker_id']} --repo {checkout}" if is_build else ""))
     else:
         print(*out, sep="\n")

@@ -80,12 +80,11 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
   const row = (label, text) => say(`   ${label.padEnd(9)} ${text}`);
   const cmd = (text) => say(`   ${c.dim('$')} ${c.cyan(text)}`);
 
-  for (const [bin, args] of [['git', ['--version']], ['python3', ['-I', '-c', 'import sys; sys.exit(sys.version_info < (3, 11))']]]) {
-    const p = spawnSync(bin, args, { encoding: 'utf8' });
-    if (p.error || p.status !== 0) throw new DemoError(bin === 'git' ? 'git is not on PATH' : 'python3 must be 3.11 or newer. Install it from python.org, then run this again');
-  }
-
   const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const python = join(pkg, 'bin', 'ratified-python');
+  if (spawnSync('git', ['--version']).status !== 0) throw new DemoError('git is not on PATH');
+  const found = spawnSync(python, ['-I', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
+  if (found.status !== 0) throw new DemoError(found.stderr?.trim() || found.error?.message);
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'ratified-demo-')));
   const home = join(work, 'home');
   const bin = join(home, '.ratified', 'bin');
@@ -111,13 +110,13 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
     return p.stdout;
   };
   const git = (...args) => run('git', args);
-  const py = (script, ...args) => run('python3', ['-I', '-B', join(bin, script), ...args]);
+  const py = (script, ...args) => run(python, ['-I', '-B', join(bin, script), ...args]);
   const write = (files) => { for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text); };
   const short = (tree) => tree.slice(0, 12);
 
   /** Ask the real hook about a push, with the payload Claude Code sends before a Bash call. Null means allowed. */
   const gate = (command) => {
-    const out = run('python3', ['-I', '-B', join(bin, 'review-gate.py')], {
+    const out = run(python, ['-I', '-B', join(bin, 'review-gate.py')], {
       input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: repo }) });
     if (!out.trim()) return null;
     const answer = JSON.parse(out);
@@ -175,8 +174,8 @@ export async function demo({ pause = 0, keep = false, color = false, log = conso
         filter: (src) => !/\.local\.toml$|__pycache__|\/test_[^/]*\.py$/.test(src) });
     }
     writeFileSync(join(bin, 'gates.local.toml'), "ticket = '^DEMO-\\d+$'\n");
-    writeFileSync(join(bin, 'checks.local.toml'), `[${REPO}]\nunit = "python3 -I -B -m unittest -q"\n`
-      + 'one_test = "python3 {bin}/run_unittest.py {test} {report}"\n');
+    writeFileSync(join(bin, 'checks.local.toml'), `[${REPO}]\nunit = "'${found.stdout.trim()}' -I -B -m unittest -q"\n`
+      + `one_test = "'${found.stdout.trim()}' {bin}/run_unittest.py {test} {report}"\n`);
 
     run('git', ['init', '-q', '--bare', '-b', 'main', origin], { cwd: work });
     run('git', ['init', '-q', '-b', 'main', repo], { cwd: work });

@@ -17,7 +17,7 @@ A published playbook for ticket work across Claude and Codex: an orchestrator, C
 | `skills/` | Installable skills: `review-loop`, `be-review`, `fe-review`, `review-rubric`. |
 | `standards/` | Baseline backend and frontend standards used by the review skills. |
 | `clients/example/review.md` | Example client add-on. Real client folders are git-ignored. |
-| `bin/` | The scripts (`review-gate.py`, `checks.py`, `examples.py`, `run_unittest.py`, `round.py`, `ticket.py`, `outcomes.py`, `fieldrefs.py`, `raises.py`, `corpus-diff.py`) and their config (`gates.toml`, `checks.toml`). |
+| `bin/` | The scripts (`review-gate.py`, `checks.py`, `examples.py`, `run_unittest.py`, `round.py`, `ticket.py`, `outcomes.py`, `fieldrefs.py`, `raises.py`, `corpus-diff.py`) and their config (`gates.toml`, `checks.toml`). `ratified-python` is the shell launcher that finds Python 3.11 or newer for the hooks and for the commands the docs give. |
 | `bin/test_tools.py`, `bin/test_fieldrefs.py`, `bin/test_pipeline.py` | Self-check scripts for `bin/`. `TESTING.md` maps every check to what it covers. |
 | `cli/` | The `ratified` npm command (`index.mjs`: `init`, `update`, `doctor`, `automations`, `demo`), the demo (`demo.mjs`, with its scripted agents), its tests (`test.mjs`) and the demo recording (`demo.tape`, `record-demo.sh`). `package.json` `files` lists what the package ships. |
 | `docs/` | `scratch-files.md` (scratch file formats), `hosts.md` (Claude Code, T3 Code, Orca) and `design-principles.md` (why the work is split the way it is). |
@@ -54,7 +54,7 @@ Install the linter with `pip install ruff==0.17.6`. The version must match `requ
 
 - Python scripts are single files in `bin/` with a `#!/usr/bin/env python3` line and a module docstring that shows usage. They take subcommands through `argparse` or `sys.argv`.
 - Standard library only, in Python and in Node. Do not add third-party dependencies or a requirements file.
-- Scripts are run as `python3 -I <script>`. Eval scripts are run as `python3 -B`.
+- In this repo, run scripts as `python3 -I <script>`. Hooks, skills and docs that run an installed script use `~/.ratified/bin/ratified-python -I <script>`, because a user's `python3` can be missing or too old. Eval scripts are run as `python3 -B`.
 - Tests for `bin/` are plain scripts with `assert` that print `ok`. `review-gate.py` keeps its own checks under its `test` subcommand. Eval tests use `unittest` in `eval/tests/`.
 - A comment that starts with `shortcut:` records a known limit of a shortcut.
 - Docs are plain technical English Markdown. Tables for maps, numbered lists for steps.

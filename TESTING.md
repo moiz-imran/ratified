@@ -28,7 +28,7 @@ Run every command from the repository root. This is the same list as [CONTRIBUTI
 | `python3 -I adapters/orca/automations.py test` | `ok` | `adapters/orca/automations.py`, which creates the Orca automations. It uses a fake Orca call. |
 | `python3 -B -m unittest discover -s eval/tests` | `OK` | The eval harness with fake agents (`eval/tests/test_eval.py`) and its statistics (`eval/tests/test_stats.py`). It takes a few minutes. |
 | `python3 -B eval/run.py preflight` | exit code 0 | The eval cases load and the offline setup works. |
-| `npm test` | `fail 0` | `cli/test.mjs`: packs the real npm tarball, runs `init`, `update`, `doctor`, `automations` and `demo` from it against temporary home folders, and checks what the tarball holds. |
+| `npm test` | `fail 0` | `cli/test.mjs`: packs the real npm tarball, runs `init`, `update`, `doctor`, `automations`, `demo` and the `bin/ratified-python` launcher from it against temporary home folders, and checks what the tarball holds. |
 
 `python3 -I` keeps your environment and the current folder off the import path, as the hooks run in real use. The eval commands use `-B` so they leave no `__pycache__` folders behind.
 

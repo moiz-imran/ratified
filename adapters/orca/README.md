@@ -16,7 +16,7 @@ They show one way to adapt the workflow to an orchestrator app. [`docs/hosts.md`
 This step is optional. It writes `bin/worker-settings.json`, which turns off the skills that Claude workers do not need:
 
 ```sh
-python3 -I ~/.ratified/adapters/orca/worker-settings.py
+~/.ratified/bin/ratified-python -I ~/.ratified/adapters/orca/worker-settings.py
 ```
 
 It stops with an error if a skill it keeps is missing. `ratified init` installs four of them. You also need Orca's `orchestration` and `orca-cli` skills.
@@ -54,9 +54,9 @@ It checks only automations whose prompt or precheck names `.ratified` or `agent-
 
 | Automation | Schedule | Precheck | What the agent does |
 |---|---|---|---|
-| Workflow digest (`digest`) | Fridays at 18:00 | `python3 -I ~/.ratified/adapters/orca/due.py digest` | Runs `outcomes.py stats` and reads `gate-overrides.log`. Reports new findings patterns and gate overrides. Then runs `due.py digest --mark`. |
-| PR bot comments (`pr-comments`) | weekdays, every hour from 10:00 to 18:00 | `python3 -I ~/.ratified/adapters/orca/due.py pr-comments` | Runs `due.py pr-comments --list`. Reads each new bot comment or review and says which ones need a change. Posts nothing. Then runs `due.py pr-comments --mark`. |
-| Human review rows (`human-rows`) | weekdays at 19:00 | `python3 -I ~/.ratified/adapters/orca/due.py human-rows` | Runs `due.py human-rows --list`. Adds one `human` row per event with `outcomes.py add`, with one `--change` per requested change from the PR's review comments, as the playbook's human review step describes. |
+| Workflow digest (`digest`) | Fridays at 18:00 | `~/.ratified/bin/ratified-python -I ~/.ratified/adapters/orca/due.py digest` | Runs `outcomes.py stats` and reads `gate-overrides.log`. Reports new findings patterns and gate overrides. Then runs `due.py digest --mark`. |
+| PR bot comments (`pr-comments`) | weekdays, every hour from 10:00 to 18:00 | `~/.ratified/bin/ratified-python -I ~/.ratified/adapters/orca/due.py pr-comments` | Runs `due.py pr-comments --list`. Reads each new bot comment or review and says which ones need a change. Posts nothing. Then runs `due.py pr-comments --mark`. |
+| Human review rows (`human-rows`) | weekdays at 19:00 | `~/.ratified/bin/ratified-python -I ~/.ratified/adapters/orca/due.py human-rows` | Runs `due.py human-rows --list`. Adds one `human` row per event with `outcomes.py add`, with one `--change` per requested change from the PR's review comments, as the playbook's human review step describes. |
 
 The human-rows check needs no `--mark`. The rows it adds close it.
 `due.py` maps short repo names to long ones through `REPO_ALIASES` or `[repo_aliases]` in `bin/gates.local.toml`. Both are empty by default. Add entries to `bin/gates.local.toml` when `outcomes.csv` and GitHub name a repo differently.

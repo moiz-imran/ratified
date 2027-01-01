@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$HOME/.ratified/bin/review-gate.py\"",
+            "command": "\"$HOME/.ratified/bin/ratified-python\" -I \"$HOME/.ratified/bin/review-gate.py\"; code=$?; [ $code = 2 ] || exit $code; echo '{\"decision\": \"deny\", \"reason\": \"The ratified review gate could not start, usually because there is no Python 3.11 or newer. Ask the user to run npx ratified doctor.\"}'",
             "timeout": 60
           }
         ]
