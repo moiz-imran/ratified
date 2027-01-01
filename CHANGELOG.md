@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/moiz-imran/ratified/compare/v0.2.0...v0.3.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** add ratified automations, recommend a global install, and improve init and doctor ([#42](https://github.com/moiz-imran/ratified/issues/42)) ([9170e9d](https://github.com/moiz-imran/ratified/commit/9170e9dff4cd3f6700a25bd1fb1b2bc8729bb3dc))
+* prove that example tests fail without the change ([#45](https://github.com/moiz-imran/ratified/issues/45)) ([b85f8ab](https://github.com/moiz-imran/ratified/commit/b85f8ab740193c3f43deb323f58555539cfdd648))
+* work out one_test from a repo's own checks ([#47](https://github.com/moiz-imran/ratified/issues/47)) ([79fab8a](https://github.com/moiz-imran/ratified/commit/79fab8afb445185790d593fdbe43e90d16c9c068))
+
+
+### Bug Fixes
+
+* read the default branch from origin/HEAD and align docs with the code ([#37](https://github.com/moiz-imran/ratified/issues/37)) ([6c4d53c](https://github.com/moiz-imran/ratified/commit/6c4d53ce79afea214b661d0432190d37efe55930))
+* record skipped tests in the checks receipt ([#43](https://github.com/moiz-imran/ratified/issues/43)) ([8221e06](https://github.com/moiz-imran/ratified/commit/8221e06184c1bdff41af92d802170ed9d69a6dcf))
+
 ## [0.2.0](https://github.com/moiz-imran/ratified/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
