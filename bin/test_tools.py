@@ -161,7 +161,7 @@ def example_proofs():
             (folder / "plan-review.md").write_text("Exempt all: OK\n")
             assert ready() == [], ready()
 
-            # no one_test: ready prints the lines to add; an opt-out with a reason lifts the proof, not the mapping
+            # no one_test, and no check starts a known runner: ready prints the lines to add; an opt-out with a reason lifts the proof, not the mapping
             (folder / "spec.md").write_text(design + line("E1"))
             write_map(["E1"])
             conf = d / "bin" / "checks.toml"
@@ -173,6 +173,24 @@ def example_proofs():
             conf.write_text('[calc]\nunit = "true"\none_test_opt_out = "the runner has no JUnit report"\n')
             assert ready() == [] and prove().returncode == 0, ready()
             assert "one_test" not in run("checks.py", "run", "--ticket", ticket, "--repo", str(repo)).stdout  # not a check
+            # no one_test, but a check starts unittest: that command is used and shown; one_test and an opt-out still win
+            unit = '[calc]\nunit = "python3 -m unittest discover -s tests"\n'
+            conf.write_text(unit)
+            write_map(["E1"])
+            out = prove()
+            assert out.returncode == 0 and results()["E1"] == "PROVEN" and ready() == [], out.stdout + out.stderr
+            assert "worked out from its unit check: python3 {bin}/run_unittest.py {test} {report}" in out.stdout, out.stdout
+            mapped.write_text("- E1: tests/test_calc.py::T::test_gone\n")  # refused: name the command and how to change it
+            out = prove()
+            assert out.returncode == 1 and "E1 is " in out.stdout and "set one_test under [calc]" in out.stdout, out.stdout
+            write_map(["E1"])
+            conf.write_text(unit + 'one_test = "false"\n')
+            out = prove()
+            assert results()["E1"] == "NOT_RUN" and "worked out" not in out.stdout, out.stdout
+            conf.write_text(unit + 'one_test_opt_out = "flaky runner"\n')
+            assert "opts out (flaky runner)" in prove().stdout and ready() == [], ready()
+            conf.write_text(unit + 'web = "npx vitest related --run {changed}"\n')
+            assert "its checks give more than one (" in "".join(ready()), ready()
             mapped.unlink()
             assert "E1 has no test" in "".join(ready())
 
@@ -184,6 +202,31 @@ def example_proofs():
             assert "examples" not in json.loads(state.read_text())
         finally:
             shutil.rmtree(folder, ignore_errors=True)
+
+
+def example_commands():
+    """examples.py works out one_test only from a check that starts pytest, vitest or unittest directly."""
+    sys.path.insert(0, str(BIN))
+    import examples as EX
+    pytest, vitest = " -q -p no:cacheprovider {test} --junitxml={report}", "npx vitest run {file} -t {name} --reporter=junit --outputFile={report}"
+    for cmd, want in {
+        "{python} -m pytest -q -rfEs {tests}": "{python} -m pytest" + pytest,
+        "pytest {tests}": "pytest" + pytest,
+        "uv run --frozen --group dev pytest -q": "uv run --frozen --group dev pytest" + pytest,
+        "uv run --with pytest pytest": "uv run --with pytest pytest" + pytest,
+        "python3 -B -m unittest discover -s tests": "python3 -B {bin}/run_unittest.py {test} {report}",
+        "uv run python -m unittest": "uv run python {bin}/run_unittest.py {test} {report}",
+        "npx vitest related --run {changed}": vitest, "pnpm exec vitest run": vitest, "yarn vitest": vitest,
+    }.items():
+        assert list(EX.infer({"lint": "ruff check .", "unit": cmd})) == [want], (cmd, EX.infer({"unit": cmd}))
+    for cmd in ("npm test", "make test", "sh -c 'pytest -q'", "tox", "poetry run pytest", "coverage run -m pytest", "python3 -I -m pytest",
+                "uv run --with pytest python x.py", "uv run --env-file .env pytest", "pnpm --filter web exec vitest", "npx vitest@3 run",
+                "python3 manage.py test", "npx jest", "{python} -m pytest_x", "{python} -m ruff check tests/pytest"):
+        assert EX.infer({"unit": cmd}) == {}, cmd
+    assert EX.infer({"test_root": "pytest"}) == {}
+    # the same runner twice is one command; two launchers or two runners are not
+    assert len(EX.infer({"unit": "pytest tests/unit", "api": "pytest tests/api"})) == 1
+    assert len(EX.infer({"unit": "pytest", "api": "uv run pytest"})) == len(EX.infer({"unit": "pytest", "web": "npx vitest"})) == 2
 
 
 def example_reports():
@@ -262,6 +305,7 @@ def example_reports():
 
 
 def main():
+    example_commands()
     example_reports()
     d = Path(tempfile.mkdtemp())
     repo = d / "work"

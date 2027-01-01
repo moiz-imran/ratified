@@ -24,7 +24,9 @@ test in both. It changes no file in the checkout; like checks.py, it adds git ob
   PASSES_ON_BASE, FAILS_NOW, LOAD_ERROR, NOT_RUN    refused: ticket.py ready blocks the round
 A result is reused until the base, the test files, the test command or the example line changes.
 
-The command comes from `one_test` in checks.toml. Exit 0 when every example that is due has an accepted result.
+The command is `one_test` in checks.toml. Without that line, it is worked out from the repo's check commands when one of
+them starts pytest, vitest or unittest directly, and prove prints it. Exit 0 when every example that is due has an
+accepted result.
 PROVEN means the test detects the change. It does not mean that the example is right.
 
 shortcut: failures are read from messages and stack frames, not from a parser per language. An assertion it
@@ -63,6 +65,15 @@ ONE_TEST_HELP = """add one line under [{name}] in ~/.ratified/bin/checks.local.t
     vitest:   one_test = "npx vitest run {{file}} -t {{name}} --reporter=junit --outputFile={{report}}"
     unittest: one_test = "python3 {{bin}}/run_unittest.py {{test}} {{report}}"
     a runner that can't write JUnit XML: one_test_opt_out = "<reason>" (reviewers are then told nothing was proven)"""
+# A check command that starts a runner directly: how the repo launches it, then the runner. Anything else is no match:
+# a wrapper (npm test, make test), an unknown option, or a tool that finds its environment by the folder (poetry run).
+PY = r"(?:\{python\}|python[\d.]*)(?: -[Bu])*"
+UV = r"(?:uv run (?>--(?:extra|group|only-group|package|python|with) \S+ |-\S+ )*+)?"
+RUNNERS = [(re.compile(rf"({head})(?= |$)"), line) for head, line in (
+    (rf"{UV}(?:{PY} -m )?pytest", "{0} -q -p no:cacheprovider {{test}} --junitxml={{report}}"),
+    (rf"({UV}{PY}) -m unittest", "{1} {{bin}}/run_unittest.py {{test}} {{report}}"),
+    (r"(?:(?:npx(?: --no-install)?|pnpm(?: exec)?|yarn(?: run)?|bunx) )?vitest",  # npx runs the same local vitest
+     "npx vitest run {{file}} -t {{name}} --reporter=junit --outputFile={{report}}"))]
 ADVICE = {
     "PASSES_ON_BASE": "the test passes without the change, so it can't detect it; make it check the expected result, "
                       "or get an exemption approved when the behaviour must stay the same",
@@ -234,9 +245,28 @@ def proof_key(repo, tree, base, test, text, cmd):
     return hashlib.sha256(json.dumps([base, test, text, cmd, support, blob]).encode()).hexdigest()
 
 
+def infer(conf):
+    """({one_test command: the check it comes from}) for the check commands that start a known runner directly."""
+    found = {}
+    for check, cmd in conf.items():
+        for pattern, line in RUNNERS if check != "test_root" else ():
+            if m := pattern.match(" ".join(str(cmd).split())):
+                found.setdefault(line.format(*m.groups()), check)
+    return found
+
+
 def config(name):
+    """(command, opt-out reason, note): the note says where an inferred command comes from, or why there is none."""
     conf = C.load_toml(HERE / "checks.toml").get(name) or {}
-    return conf.get("one_test"), conf.get("one_test_opt_out")
+    cmd, opt_out = conf.get("one_test"), conf.get("one_test_opt_out")
+    if cmd or opt_out:
+        return cmd, opt_out, ""
+    found = infer(conf)
+    if len(found) == 1:
+        [(cmd, check)] = found.items()
+        return cmd, None, f"one_test for {name} is worked out from its {check} check: {cmd}"
+    return None, None, (f"its checks give more than one ({'; '.join(found)})" if found else
+                        "none of its checks starts pytest, vitest or unittest directly")
 
 
 def saved(folder, name):
@@ -255,8 +285,8 @@ def problems(folder, repo, tree):
         return [f"{repo} is not a checkout in pipeline.json, so its examples can't be matched"]
     name = T.repo_name(repo)
     tests, out = mapping(folder, name)
-    cmd, opt_out = config(name)
-    results, needs_cmd = saved(folder, name), False
+    cmd, opt_out, note = config(name)
+    results, needs_cmd, refused = saved(folder, name), False, False
     for e, base in due(folder, s, repo):
         test = tests.get(e.id)
         if not test:
@@ -271,9 +301,12 @@ def problems(folder, repo, tree):
             out.append(f"{e.id} has no result for the current base, tests and example text; run examples.py prove "
                        f"--ticket {folder.name} --repo {repo}")
         elif r["result"] in ADVICE:
+            refused = refused or r["result"] != "PASSES_ON_BASE"  # that one ran fine, so the command is right
             out.append(f"{e.id} is {r['result']}: {ADVICE[r['result']]} ({test}: {r['message']})")
     if needs_cmd:
-        out.append(f"no one_test command for {name}, so no example can be proven; " + ONE_TEST_HELP.format(name=name))
+        out.append(f"no one_test command for {name}, so no example can be proven: {note}; " + ONE_TEST_HELP.format(name=name))
+    if refused and note:
+        out.append(f"{note}. If that is the wrong command, set one_test under [{name}] in ~/.ratified/bin/checks.local.toml")
     return out
 
 
@@ -284,7 +317,7 @@ def brief(folder, s, repo):
     if whole := not parse(folder)[0] and parse(folder)[1]:
         return [f"Examples: none, by an approved exemption. Nothing was proven. Reason: {whole}. Judge whether the change fits that reason."]
     name = T.repo_name(repo)
-    tests, results, (cmd, opt_out) = mapping(folder, name)[0], saved(folder, name), config(name)
+    tests, results, (cmd, opt_out, _) = mapping(folder, name)[0], saved(folder, name), config(name)
     rows = []
     for e, _ in due(folder, s, repo):
         r = results.get(e.id) or {} if cmd else {}
@@ -495,8 +528,10 @@ def prove(folder, repo):
     name, tree = T.repo_name(repo), T.working_tree(repo)
     tests, out = mapping(folder, name)
     out = plan_problems(folder, s, repo) or out
-    cmd, opt_out = config(name)
+    cmd, opt_out, note = config(name)
     if not out and cmd:
+        if note:
+            print(note)
         results = saved(folder, name)
         with tempfile.TemporaryDirectory(prefix="examples-") as d:
             d, ready = Path(d).resolve(), set()

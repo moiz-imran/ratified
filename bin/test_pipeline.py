@@ -101,7 +101,7 @@ def examples_gate(d):
     assert "E3 has no test" in out and "maps E7, which" in out and "one_test = " in out and EX.problems(folder, api, tree) == [], out
 
     # the reviewer sees each example beside its test, result and failure, and is told what is unproven
-    EX_config, EX.config = EX.config, lambda name: ("run {test}", None)
+    EX_config, EX.config = EX.config, lambda name: ("run {test}", None, "")
     try:
         assert "E1 has no result" in "\n".join(EX.problems(folder, web, tree))
         (folder / "checks" / "web-examples.json").write_text(json.dumps({
@@ -110,7 +110,7 @@ def examples_gate(d):
         text = "\n".join(EX.brief(folder, s, web))
         assert "- E1: none -> a follower" in text and "Test: tests/test_a.py::test_a | Result: PROVEN | Failure on the base: assert 0 == 1" in text, text
         assert "Result: NEW_CODE (unproven)" in text and "changed expected result is Blocking" in text, text
-        EX.config = lambda name: (None, "no JUnit report")
+        EX.config = lambda name: (None, "no JUnit report", "")
         assert "Nothing was proven: web opts out of the example proof (no JUnit report)" in "\n".join(EX.brief(folder, s, web))
     finally:
         EX.config = EX_config
