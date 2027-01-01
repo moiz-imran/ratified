@@ -25,6 +25,11 @@ import re
 import sys
 from collections import defaultdict
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from checks import use_repo_python
+
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".code-review-graph"}
 
 
@@ -52,28 +57,6 @@ def py_files(root, tests):
         for f in files:
             if f.endswith(".py") and (tests or not f.startswith("test_")):
                 yield os.path.join(d, f)
-
-
-def use_repo_python(paths):
-    """Re-run under the target repo's .venv python when it is newer (new syntax won't parse otherwise)."""
-    if os.environ.get("AGENT_TOOLS_REEXEC"):
-        return
-    import subprocess as sp
-    for p in paths:
-        d = os.path.abspath(p if os.path.isdir(p) else os.path.dirname(p))
-        try:
-            common = sp.run(["git", "-C", d, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
-                            capture_output=True, text=True, check=True).stdout.split()
-        except (sp.CalledProcessError, OSError):
-            continue
-        for root in (common[0], os.path.dirname(common[1])):
-            py = os.path.join(root, ".venv", "bin", "python")
-            if os.path.exists(py):
-                ver = sp.run([py, "-c", "import sys;print(sys.version_info[:2])"], check=False, capture_output=True, text=True).stdout.strip()
-                if ver != str(sys.version_info[:2]):
-                    os.environ["AGENT_TOOLS_REEXEC"] = "1"
-                    os.execv(py, [py, "-I", *sys.argv])
-                return
 
 
 class Index:

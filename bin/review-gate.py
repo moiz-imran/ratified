@@ -428,8 +428,10 @@ def patch_key(cwd, commit, tree):
     return hashlib.sha256(lines.encode()).hexdigest() if lines else None
 
 
-def already_reviewed(cwd, ref, origin):
-    """Why ref, which has no receipt of its own, is code that already passed review, or None."""
+def already_reviewed(cwd, ref, origin, unsure=None):
+    """Why ref, which has no receipt of its own, is code that already passed review, or None.
+
+    The list unsure gets the files that trivial_delta could not parse."""
     recs = {}
     for p in RECEIPTS.iterdir() if RECEIPTS.is_dir() else []:
         try:
@@ -465,7 +467,7 @@ def already_reviewed(cwd, ref, origin):
         if ledger.exists() and TK.open_findings(ledger.read_text()):
             continue
         if (outcomes_clean_problem(folder, repo, tree) is None and TK.receipt_state(folder, repo, cur_tree) is None
-                and (why := TK.trivial_delta(cwd, tree, cur_tree))):
+                and (why := TK.trivial_delta(cwd, tree, cur_tree, unsure))):
             return f"trivial delta ({why}) from reviewed tree {tree[:12]}"
     return None
 
@@ -616,10 +618,10 @@ def problem(cwd, skip, command, refs=("HEAD",)):
     missing = [(ref, tree) for ref, tree in trees if not has_receipt(tree, origin)]
     if not missing:
         return None
-    auto = []
+    auto, unsure = [], []
     for ref, tree in missing:
         try:
-            why = already_reviewed(cwd, ref, origin)
+            why = already_reviewed(cwd, ref, origin, unsure)
         except subprocess.CalledProcessError:
             why = None
         auto.append((tree, why))
@@ -644,8 +646,10 @@ def problem(cwd, skip, command, refs=("HEAD",)):
                            for _ref, tree in missing)
         return None
     ref, tree = missing[0]
+    unread = ("" if not unsure else "The gate cannot tell whether only formatting changed since the review, because it "
+              f"could not parse: {'; '.join(dict.fromkeys(unsure))}. ")
     return (f"Review gate: {origin} {ref} tree {tree[:12]} has no CLEAN review receipt, so this exact code "
-            "has not passed the review loop. Release picks pass automatically only when their changes match a "
+            f"has not passed the review loop. {unread}Release picks pass automatically only when their changes match a "
             "commit on the default branch, or (repos under `unreviewed_release_picks` in gates.toml) when HEAD is built on an origin release/* branch, so fetch first if this is one. Otherwise run the review on this snapshot. Only if the user explicitly "
             'approves skipping it, retry with REVIEW_GATE_SKIP="<their reason>" before the command.')
 
@@ -2266,7 +2270,16 @@ def selftest():
     prod_tree = git(r, "rev-parse", "HEAD^{tree}")
     (tfolder / "checks" / "app-result.json").write_text(json.dumps({"tree": prod_tree, "ok": True}))
     assert already_reviewed(r, "HEAD", origin) is None
-    g("reset", "-q", "--hard", "HEAD~2")
+    g("remote", "add", "origin", origin)
+    assert "cannot tell" not in problem(r, None, "git push")
+    # An edit that can't be parsed is blocked too, and the message says why
+    (r / "f.py").write_text("x = (\n")
+    g("commit", "-q", "-am", "unreadable edit")
+    (tfolder / "checks" / "app-result.json").write_text(json.dumps({"tree": git(r, "rev-parse", "HEAD^{tree}"), "ok": True}))
+    blocked = problem(r, None, "git push")
+    assert "cannot tell whether only formatting changed" in blocked and "f.py: Python" in blocked, blocked
+    shutil.rmtree(ROOT / "clients")  # problem() archives; the archive test below starts empty
+    g("reset", "-q", "--hard", "HEAD~3")
     g("checkout", "-q", "main")
     (r / "g.py").write_text("z = 3\n")
     g("add", "g.py")

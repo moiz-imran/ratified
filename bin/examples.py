@@ -34,7 +34,6 @@ cannot place inside the test is FAILED_OTHER, never PROVEN. vitest 3 gives no fr
 `await expect(...).resolves`, so that is FAILED_OTHER there and PROVEN on vitest 5.
 """
 import argparse
-import ast
 import functools
 import hashlib
 import json
@@ -482,8 +481,10 @@ def added_by_change(message, repo, base, tree):
     return None
 
 
-def in_test(fails, test, cwd):
-    """True when the assertion failed in the test's own body, or in a test helper the body called."""
+def in_test(fails, test, cwd, repo):
+    """True when the assertion failed in the test's own body, or in a test helper the body called.
+
+    Raises T.CannotTell when the test file can't be parsed."""
     file, names = split_test(test)
     if not fails.frames or not SUPPORT.search(fails.frames[-1][0]):  # the assertion is in product code
         return False
@@ -491,8 +492,7 @@ def in_test(fails, test, cwd):
     text = (cwd / file).read_text(errors="replace")
     if file.endswith(".py"):
         want = names[-1].split("[")[0] if names else ""
-        return any(node.lineno <= n <= node.end_lineno for node in ast.walk(ast.parse(text))
-                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == want for n in lines)
+        return any(a <= n <= b for a, b in T.parse_python(repo, T.function_lines, text, want) for n in lines)
     # shortcut: an enclosing hook is found by indentation; unindented code reads as the test's own body
     src, hook = text.splitlines(), re.compile(r"\b(before|after)(Each|All)\s*\(")
     for n in lines:
@@ -515,8 +515,11 @@ def classify(fails, test, cwd, repo, base, tree):
         return "LOAD_ERROR", fails.message
     # pytest.fail and pytest.raises report "Failed"; vitest reports a snapshot mismatch as a plain Error
     asserted = fails.type in ("AssertionError", "Failed") or fails.message.startswith("Snapshot `")
-    if fails.kind == "body" and asserted and in_test(fails, test, cwd):
-        return "PROVEN", fails.message
+    try:
+        if fails.kind == "body" and asserted and in_test(fails, test, cwd, repo):
+            return "PROVEN", fails.message
+    except T.CannotTell as e:
+        return "FAILED_OTHER", f"cannot tell if the assertion is in the test: {e}; {fails.message}"
     return "FAILED_OTHER", fails.message
 
 

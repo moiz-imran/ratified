@@ -45,6 +45,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+import checks as C
 import round as R
 
 RAISED = re.compile(r"\*\*(F[\w-]*\d[\w-]*)\b[^*\n]*?\b(Blocking|Should-fix|CRITICAL)\b", re.IGNORECASE)
@@ -220,12 +221,43 @@ def _norm_py_body(stmts, in_class=False, drop_bare_ann=False, strip_doc=False):
     return out
 
 
+class CannotTell(Exception):
+    """The code could not be parsed. This is not the same as "the code changed"."""
+
+
+def parse_python(repo, func, *args):
+    """func(*args), for a function of this module that parses Python code and takes and returns JSON values.
+
+    When this Python can't parse the code, func runs again under the repo's own .venv Python, if that is newer.
+    Only the parsing runs there, without the repo's installed packages (-S)."""
+    try:
+        return func(*args)
+    except SyntaxError as e:
+        why = f"Python {sys.version_info[0]}.{sys.version_info[1]} cannot parse it ({e.msg}, line {e.lineno})"
+    if not (py := C.newer_python(repo)):
+        raise CannotTell(f"{why}, and the repo has no .venv with a newer Python")
+    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import ticket; "
+            "print(json.dumps(getattr(ticket, sys.argv[2])(*json.load(sys.stdin))))")
+    p = subprocess.run([py, "-I", "-S", "-B", "-c", code, str(HERE), func.__name__], input=json.dumps(args),
+                       check=False, capture_output=True, text=True)
+    if p.returncode:
+        raise CannotTell(f"{why}, and {py} failed too ({(p.stderr.strip().splitlines() or ['no message'])[-1]})")
+    return json.loads(p.stdout)
+
+
+def same_python(old, new):
+    return _py_ast_key(old) == _py_ast_key(new)
+
+
+def function_lines(text, name):
+    """[[first line, last line]] of each function called name."""
+    return [[n.lineno, n.end_lineno] for n in ast.walk(ast.parse(text))
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name]
+
+
 def _py_ast_key(source):
     """Canonical Python AST ignoring formatting, comments, docstrings, import order and undecorated return/local annotations."""
-    try:
-        mod = ast.parse(source)
-    except SyntaxError:
-        return None
+    mod = ast.parse(source)
     mod.body = _norm_py_body(mod.body, in_class=False, drop_bare_ann=False, strip_doc=True)
     return ast.dump(mod, include_attributes=False)
 
@@ -344,14 +376,16 @@ def _comment_only_diff(file_diff, ext):
     return bool(non_blank) and all(line.lstrip().startswith(prefix) for line in non_blank)
 
 
-def _non_behavioral(path, old_text, new_text, file_diff):
+def _non_behavioral(repo, path, old_text, new_text, file_diff):
+    """True or False, or raises CannotTell."""
     ext = Path(path).suffix.lower()
     if ext in (".py", ".pyi"):
-        k1, k2 = _py_ast_key(old_text), _py_ast_key(new_text)
-        return k1 is not None and k1 == k2
+        return parse_python(repo, same_python, old_text, new_text)
     if ext in JS_EXTS:
         k1, k2 = _js_tokens(old_text), _js_tokens(new_text)
-        return k1 is not None and k1 == k2
+        if k1 is None or k2 is None:
+            raise CannotTell("the JS/TS scanner could not read it")
+        return k1 == k2
     return _comment_only_diff(file_diff, ext)
 
 
@@ -361,14 +395,17 @@ def _git_raw(cwd, *a):
     return p.stdout if p.returncode == 0 else None
 
 
-def trivial_delta(repo, clean_tree, cur_tree):
+def trivial_delta(repo, clean_tree, cur_tree, unsure=None):
     """Reason cur_tree may keep clean_tree's CLEAN status without a new round, or None.
 
     Allows only: modified existing text files, zero round.py integrity flags (no suppressions, skipped/deleted
     tests or check-config edits), Python AST-preserving changes (formatting, comments, docstrings, import order,
     undecorated return and local annotations), JS/TS changes with the same tokens (whitespace and comments
     outside strings, regexes and template text), extension-matched comment-only diffs in other supported files,
-    plus up to TRIVIAL_TEST_DOC_CAP changed lines in test or doc files."""
+    plus up to TRIVIAL_TEST_DOC_CAP changed lines in test or doc files.
+
+    When the only obstacle is files that could not be parsed, the result is still None, and the list unsure
+    gets "<path>: <reason>" for each of them."""
     if not clean_tree or not cur_tree or clean_tree == cur_tree:
         return None
     if (_git_raw(repo, "cat-file", "-t", clean_tree) or "").strip() != "tree":
@@ -393,21 +430,30 @@ def trivial_delta(repo, clean_tree, cur_tree):
         if len(parts) != 3 or parts[0] == "-" or parts[1] == "-":
             return None  # binary file
         stats[parts[2]] = int(parts[0]) + int(parts[1])
-    non_behav, test_doc_lines = 0, 0
+    non_behav, test_doc_lines, unread = 0, 0, []
     for _, path in statuses:
         old_text = _git_raw(repo, "show", f"{clean_tree}:{path}")
         new_text = _git_raw(repo, "show", f"{cur_tree}:{path}")
         file_diff = _git_raw(repo, "diff", "-U0", "--no-color", clean_tree, cur_tree, "--", path)
         if old_text is None or new_text is None or file_diff is None:
             return None
-        if _non_behavioral(path, old_text, new_text, file_diff):
-            non_behav += 1
-            continue
-        if R.TEST_PATH.search(path) or DOC_PATH.search(path):
-            test_doc_lines += stats.get(path, TRIVIAL_TEST_DOC_CAP + 1)
-            if test_doc_lines > TRIVIAL_TEST_DOC_CAP:
-                return None
-            continue
+        why = None
+        try:
+            if _non_behavioral(repo, path, old_text, new_text, file_diff):
+                non_behav += 1
+                continue
+        except CannotTell as e:
+            why = f"{path}: {e}"
+        lines = stats.get(path, TRIVIAL_TEST_DOC_CAP + 1)
+        if (R.TEST_PATH.search(path) or DOC_PATH.search(path)) and test_doc_lines + lines <= TRIVIAL_TEST_DOC_CAP:
+            test_doc_lines += lines
+        elif why:
+            unread.append(why)
+        else:
+            return None
+    if unread:
+        if unsure is not None:
+            unsure.extend(unread)
         return None
     parts = []
     if non_behav:
