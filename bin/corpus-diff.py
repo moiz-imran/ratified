@@ -27,7 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from checks import default_branch
+from checks import default_branch, find_venv
 
 RUNNER = r"""
 import asyncio, importlib, inspect, json, sys
@@ -51,13 +51,6 @@ print(json.dumps(out))
 
 def git(cwd, *a):
     return subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True, check=True).stdout.strip()
-
-
-def venv_python(repo):
-    for root in (Path(repo), Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent):
-        if (p := root / ".venv" / "bin" / "python").exists():
-            return str(p)
-    return sys.executable
 
 
 def results(repo, ref, func, corpus, python):
@@ -93,7 +86,7 @@ def main():
     repo = git(x.repo, "rev-parse", "--show-toplevel")
     a_ref = x.a or git(repo, "merge-base", default_branch(repo), "HEAD")
     inputs = json.loads(Path(x.corpus).read_text())
-    python = venv_python(repo)
+    python = find_venv(repo) or sys.executable
     before = results(repo, a_ref, x.func, x.corpus, python)
     after = results(repo, x.b, x.func, x.corpus, python)
     changed = [(i, inp, b, c) for i, (inp, b, c) in enumerate(zip(inputs, before, after)) if b != c]

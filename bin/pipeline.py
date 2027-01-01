@@ -292,6 +292,10 @@ def clean_now(folder, repo, state):
     return ((RECEIPTS / tree).exists() and not T.receipt_state(folder, name, tree)) or skipped(tree)
 
 
+def cannot_tell(unsure):
+    return f"; cannot tell whether only formatting changed, could not parse {'; '.join(unsure)}" if unsure else ""
+
+
 def skipped(tree):
     """True when review-gate.py logged a push of this exact tree under an approved REVIEW_GATE_SKIP."""
     if not OVERRIDES.exists():
@@ -334,19 +338,20 @@ def advance_slice(ticket, repo, folder=None):
     cur = rem[0]
     state = last_status(folder, repo)
     name, cur_tree, saved, _ = T.code_state(folder, repo)
+    unsure = []
     if not clean_now(folder, repo, state):
-        if state[0] == "CLEAN" and saved.get(state[1]) and (why := T.trivial_delta(repo, saved[state[1]], cur_tree)):
+        if state[0] == "CLEAN" and saved.get(state[1]) and (why := T.trivial_delta(repo, saved[state[1]], cur_tree, unsure)):
             sys.exit(f"advance-slice refused: {name} slice {cur} has a trivial post-CLEAN delta ({why}), "
                      "but checks.py has not passed on the current tree; rerun checks.py")
-        sys.exit(f"advance-slice refused: {name} slice {cur} is not CLEAN on the current tree")
+        sys.exit(f"advance-slice refused: {name} slice {cur} is not CLEAN on the current tree{cannot_tell(unsure)}")
     if T.git(repo, "status", "--porcelain"):
         sys.exit(f"advance-slice refused: commit slice {cur} in {repo} first (working tree has uncommitted changes)")
     head_tree = T.git(repo, "rev-parse", "HEAD^{tree}")
     trivial_why = None
     if state[1] in saved and head_tree != saved[state[1]]:
-        trivial_why = T.trivial_delta(repo, saved[state[1]], head_tree)
+        trivial_why = T.trivial_delta(repo, saved[state[1]], head_tree, unsure)
         if not trivial_why or T.receipt_state(folder, name, head_tree):
-            sys.exit(f"advance-slice refused: committed HEAD^{{tree}} {head_tree[:12]} != reviewed tree {saved[state[1]][:12]}")
+            sys.exit(f"advance-slice refused: committed HEAD^{{tree}} {head_tree[:12]} != reviewed tree {saved[state[1]][:12]}{cannot_tell(unsure)}")
     idx = all_s.index(cur)
     expected_base = done[all_s[idx - 1]] if idx > 0 else s["base"]
     if subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", expected_base, "HEAD"],

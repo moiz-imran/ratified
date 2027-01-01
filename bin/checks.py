@@ -98,12 +98,40 @@ def link_node_modules(repo):
     print(f"linked {repo / 'node_modules'} -> {main}")
 
 
-def venv_python(cwd):
-    for root in (Path(cwd), Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent):
+def find_venv(cwd):
+    """The .venv Python of the checkout that holds cwd, else of its main checkout, or None."""
+    top, common = git(cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir").splitlines()
+    for root in (Path(top), Path(common).parent):
         p = root / ".venv" / "bin" / "python"
         if p.exists():
             return str(p)
-    sys.exit(f"no .venv found for {cwd}")
+    return None
+
+
+def venv_python(cwd):
+    return find_venv(cwd) or sys.exit(f"no .venv found for {cwd}")
+
+
+def newer_python(cwd):
+    """The repo's .venv Python when it is newer than this one, so it can parse syntax this one can't, or None."""
+    try:
+        if not (py := find_venv(cwd)):
+            return None
+        out = subprocess.run([py, "-I", "-S", "-c", "import sys; print(*sys.version_info[:2])"],
+                             check=False, capture_output=True, text=True).stdout
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    return py if tuple(map(int, out.split())) > sys.version_info[:2] else None
+
+
+def use_repo_python(paths):
+    """Re-run this script under the .venv Python of the repo that holds paths, when it is newer."""
+    if os.environ.get("AGENT_TOOLS_REEXEC"):
+        return
+    for p in paths:
+        if py := newer_python(p if os.path.isdir(p) else os.path.dirname(os.path.abspath(p))):
+            os.environ["AGENT_TOOLS_REEXEC"] = "1"
+            os.execv(py, [py, "-I", *sys.argv])
 
 
 def working_tree(cwd):

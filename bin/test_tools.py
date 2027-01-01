@@ -12,6 +12,7 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 BIN = Path(__file__).resolve().parent
 TICKET = f"TEST-TOOLS-{os.getpid()}"
@@ -304,9 +305,64 @@ def example_reports():
             assert os.readlink(nm / "@app" / "core") == str(dest / "src" / "core")
 
 
+def newer_syntax():
+    """Code that this Python can't parse is read with the repo's newer .venv Python, or reported as "cannot tell"."""
+    import ticket as TK
+
+    import examples as EX
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp).resolve()
+        sh("git", "init", "-q", cwd=d)
+        (d / ".gitignore").write_text(".venv/\n")
+        (d / "tests").mkdir()
+        new = "def first[T](x: T) -> T:\n    return x\n"  # Python 3.12
+        (d / "app.py").write_text(new)
+        (d / "bad.py").write_text("def (:\n")
+        (d / "bad.ts").write_text("const a = 'x\n")
+        (d / "plain.py").write_text("x = 1\n")
+        (d / "tests" / "test_a.py").write_text(new + "\ndef test_a():\n    assert 0\n")
+        clean = commit(d, "clean")
+        clean = sh("git", "rev-parse", f"{clean}^{{tree}}", cwd=d).stdout.strip()
+
+        def delta(edits):
+            for name, text in edits.items():
+                (d / name).write_text(text)
+            unsure = []
+            why = TK.trivial_delta(d, clean, TK.working_tree(d), unsure)
+            sh("git", "checkout", "-q", "--", ".", cwd=d)
+            return why, unsure
+
+        # A file nobody can parse is "cannot tell" and names the file; a real change elsewhere is still a change.
+        why, unsure = delta({"bad.py": "def  (:\n", "bad.ts": "const  a = 'x\n"})
+        assert why is None and len(unsure) == 2, unsure
+        assert unsure[0].startswith("bad.py: Python 3.") and "the repo has no .venv with a newer Python" in unsure[0], unsure
+        assert unsure[1] == "bad.ts: the JS/TS scanner could not read it", unsure
+        assert delta({"bad.py": "def  (:\n", "plain.py": "x = 2\n"}) == (None, [])
+
+        if sys.version_info >= (3, 12):
+            return  # this Python reads the 3.12 syntax itself
+        newer = next((p for v in range(12, 20) if (p := shutil.which(f"python3.{v}"))
+                      and subprocess.run([p, "-c", ""], check=False, capture_output=True).returncode == 0), None)
+        assert newer or not os.environ.get("CI"), "CI must have a Python newer than 3.11 for this test"
+        if not newer:
+            print("newer_syntax: no Python 3.12 or newer on PATH, so the .venv cases did not run", file=sys.stderr)
+            return
+        reformatted = {"app.py": new.replace("return x", "return x  # note")}
+        fails = SimpleNamespace(frames=[("tests/test_a.py", 5)])
+        assert "the repo has no .venv" in delta(reformatted)[1][0]
+        assert "| (could not parse" in tool("raises.py", str(d / "app.py"), cwd=d).stdout
+        sh(newer, "-m", "venv", "--without-pip", str(d / ".venv"), cwd=d)
+        assert delta(reformatted) == ("formatting/comments/imports/annotations", [])
+        assert delta({"app.py": new.replace("return x", "return [x]")}) == (None, [])
+        assert "bad.py: Python 3.11" in (got := delta({"bad.py": "def  (:\n"})[1][0]) and "failed too (SyntaxError" in got, got
+        assert EX.in_test(fails, "tests/test_a.py::test_a", d, d)
+        assert "could not parse" not in tool("raises.py", str(d / "app.py"), cwd=d).stdout
+
+
 def main():
     example_commands()
     example_reports()
+    newer_syntax()
     d = Path(tempfile.mkdtemp())
     repo = d / "work"
     (repo / ".venv" / "bin").mkdir(parents=True)
