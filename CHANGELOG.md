@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/moiz-imran/ratified/compare/v0.3.0...v0.4.0) (2027-01-01)
+
+
+### Features
+
+* find a usable Python for the hooks and commands ([#48](https://github.com/moiz-imran/ratified/issues/48)) ([52d87ff](https://github.com/moiz-imran/ratified/commit/52d87ff8c9dbc181d563e3f388200469d5c220c6))
+* **review:** list every path that skips, waits or gives up ([#51](https://github.com/moiz-imran/ratified/issues/51)) ([57dc9ef](https://github.com/moiz-imran/ratified/commit/57dc9efc0ecca7f3d440fcb63a1d4fd29400f7ae))
+
+
+### Bug Fixes
+
+* read code that the gate's own Python cannot parse ([#50](https://github.com/moiz-imran/ratified/issues/50)) ([5997550](https://github.com/moiz-imran/ratified/commit/5997550a49f3075f4bb0656d917049f90550f4d9))
+
 ## [0.3.0](https://github.com/moiz-imran/ratified/compare/v0.2.0...v0.3.0) (2027-01-01)
 
 
