@@ -9,7 +9,7 @@ sequenceDiagram
   participant R as Install folder
   participant A as Agent config
   U->>C: npx ratified init [--dry-run]
-  C->>C: python3 >= 3.11? ~/.ratified a git checkout? newer version installed?
+  C->>C: Python >= 3.11? ~/.ratified a git checkout? newer version installed?
   C->>R: read .install.json (recorded hashes)
   C->>C: plan every change: create, update, replace or leave
   alt dry run
@@ -23,7 +23,7 @@ sequenceDiagram
   end
 ```
 
-1. **Preconditions.** `sync` needs Python 3.11 (`ratified:cli/index.mjs requirePython`). It refuses to write into a Git checkout at `~/.ratified`, refuses `update` before `init`, and refuses to go back to an older version without `--force` (ratified:cli/index.mjs:334-340).
+1. **Preconditions.** `sync` needs Python 3.11, found by the same `bin/ratified-python` launcher that the hooks use (`ratified:cli/index.mjs requirePython`). It refuses to write into a Git checkout at `~/.ratified`, refuses `update` before `init`, and refuses to go back to an older version without `--force` (ratified:cli/index.mjs:334-340).
 2. **Find agents.** Claude Code, Codex and Antigravity count when their config folder exists or their command is on the PATH. For Codex, the installer uses the old `~/.codex/skills` folder only when it already holds the skills, so no skill shows twice (`ratified:cli/index.mjs findAgents`).
 3. **Plan.** For every file, `decide` compares the file on disk with what this version ships and with the hash the last install recorded. An untouched file is updated. An edited file is left alone with a CHECK line, unless `--force` replaces it after a backup (ratified:cli/index.mjs:170-178). Files an earlier version installed and this one dropped are removed only when unedited (ratified:cli/index.mjs:224-238).
 4. **Instructions.** The templates go into each agent's instructions file as one marked block. Text outside the block is the owner's and stays. A file with broken markers or the old folder name is left alone with a note (ratified:cli/index.mjs:247-265).

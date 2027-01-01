@@ -13,6 +13,7 @@
     "cli/index.mjs",
     "cli/demo.mjs",
     "bin/*.py",
+    "bin/ratified-python",
     "bin/*.toml",
     "!bin/*.local.toml",
     "!bin/test_*.py",

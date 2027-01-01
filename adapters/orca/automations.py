@@ -23,12 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bin"))
 from checks import load_toml
 
 ROOT = Path.home() / ".ratified"
-DUE = "python3 -I ~/.ratified/adapters/orca/due.py"
+DUE = "~/.ratified/bin/ratified-python -I ~/.ratified/adapters/orca/due.py"
 
 # name -> (title in Orca, cron schedule in local time, precheck limit in seconds, prompt)
 AUTOMATIONS = {
     "digest": ("Workflow digest", "0 18 * * 5", 60, f"""\
-Weekly workflow digest. Run `python3 -I ~/.ratified/bin/outcomes.py stats --since <7 days ago, as YYYY-MM-DD>`. Read the last 7 days of ~/.ratified/gate-overrides.log, if it exists.
+Weekly workflow digest. Run `~/.ratified/bin/ratified-python -I ~/.ratified/bin/outcomes.py stats --since <7 days ago, as YYYY-MM-DD>`. Read the last 7 days of ~/.ratified/gate-overrides.log, if it exists.
 Report the tickets and rounds per ticket, the findings that recurred, the human CHANGES_REQUESTED rows, and the gate skips with their reasons. Name at most three workflow changes the numbers support, each with the rows behind it.
 Don't edit anything and don't start workers. Finish with `{DUE} digest --mark`."""),
     "pr-comments": ("PR bot comments", "0 10-18 * * 1-5", 300, f"""\
@@ -41,9 +41,9 @@ Record missing human review rows. Run `{DUE} human-rows --list`. Each line is `<
 2. Count the comments in that review that ask for a change. That is `--human-changes`.
 3. Count the ones among them that point to a real defect, not style or preference. That is `--human-bugs`.
 4. Get `--pr-lines` with `gh pr view <url> --json additions,deletions -q '.additions+.deletions'`.
-5. Run `python3 -I ~/.ratified/bin/outcomes.py add --ticket <ticket> --repo <checkout> --round human --status <status> --human-changes <n> --human-bugs <n> --pr-lines <n> --change "<category>: <what the reviewer asked>"`. Give one `--change` for each change you counted in step 2, because the command refuses the row when the numbers differ. Use a short category: `bug`, `test`, `design`, `contract`, `naming`, `docs`, `style` or `scope`. `<checkout>` is any local clone of `<repo>`. `orca worktree list` shows them.
+5. Run `~/.ratified/bin/ratified-python -I ~/.ratified/bin/outcomes.py add --ticket <ticket> --repo <checkout> --round human --status <status> --human-changes <n> --human-bugs <n> --pr-lines <n> --change "<category>: <what the reviewer asked>"`. Give one `--change` for each change you counted in step 2, because the command refuses the row when the numbers differ. Use a short category: `bug`, `test`, `design`, `contract`, `naming`, `docs`, `style` or `scope`. `<checkout>` is any local clone of `<repo>`. `orca worktree list` shows them.
 A NO_REVIEW line takes 0 for both counts. When `--human-changes` is 0, leave out `--change`. Don't edit code, post anything or start workers.
-Then run `python3 -I ~/.ratified/bin/review-gate.py archive`, then `{DUE} human-rows`, which should exit 1. Report each row you added, and give the comment link behind each bug you counted."""),
+Then run `~/.ratified/bin/ratified-python -I ~/.ratified/bin/review-gate.py archive`, then `{DUE} human-rows`, which should exit 1. Report each row you added, and give the comment link behind each bug you counted."""),
 }
 
 
@@ -68,7 +68,7 @@ def create_args(name, role, workspace=None):
     if role["agent"] == "claude" and role.get("effort"):
         extra += f" --effort {role['effort']}"
     return ["automations", "create", "--name", title, "--trigger", schedule, "--provider", role["agent"],
-            f"--extra-agent-args={extra}", "--precheck", f"python3 -I {shlex.quote(str(ROOT / 'adapters/orca/due.py'))} {name}",
+            f"--extra-agent-args={extra}", "--precheck", f"{shlex.quote(str(ROOT / 'bin/ratified-python'))} -I {shlex.quote(str(ROOT / 'adapters/orca/due.py'))} {name}",
             "--precheck-timeout", str(limit), "--prompt", prompt, *(["--workspace", workspace] if workspace else [])]
 
 

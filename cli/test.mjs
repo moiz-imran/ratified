@@ -108,7 +108,7 @@ test('init installs once, keeps existing config, and the installed scripts run',
   assert.doesNotMatch(again.out, /Next steps/);
   assert.deepEqual(h.tree(), tree);
 
-  const scripts = spawnSync('python3', ['-I', '-B', h.path('.ratified/bin/pipeline.py'), '--help'], { env: h.env, encoding: 'utf8' });
+  const scripts = spawnSync(h.path('.ratified/bin/ratified-python'), ['-I', '-B', h.path('.ratified/bin/pipeline.py'), '--help'], { env: h.env, encoding: 'utf8' });
   assert.equal(scripts.status, 0, scripts.stderr);
   h.write('.ratified/bin/gates.local.toml', "ticket = '^OPS-\\d+$'\nreview_skills = ['mine']\ngate_origins = ['github.com/x/*']\n");
   assert.match(h.cli('doctor').out, /ok +review gate self-test\nok +pipeline\.py loads/);
@@ -282,23 +282,42 @@ test('instructions that Claude Code imports count as present', () => {
   assert.match(h.cli('init').out, /CHECK +~\/\.claude\/CLAUDE\.md: names the old folder/);
 });
 
-test('a missing or old python3 stops init, and the message says how to fix it', () => {
+/** A package whose launcher looks only on PATH, so this machine's Homebrew Python cannot rescue a test. */
+const pathOnly = () => release('9.5.0', (dir) => {
+  const file = join(dir, 'bin/ratified-python');
+  const text = readFileSync(file, 'utf8');
+  writeFileSync(file, text.replace(/^  PATH=.*\n/m, ''));
+  assert.notEqual(readFileSync(file, 'utf8'), text);
+});
+
+test('the launcher skips an old python3, asks uv last, and without any Python init stops and the hook blocks', () => {
   const h = home();
-  const bin = h.path('only');
-  h.write('only/python3', '#!/bin/sh\necho 3.9.6\nexit 1\n');
-  chmodSync(join(bin, 'python3'), 0o755);
-  h.env.PATH = bin;
+  const pkg = pathOnly();
+  const real = execFileSync('python3', ['-I', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim();
+  const fake = (name, body) => { h.write(`only/${name}`, `#!/bin/sh\n${body}\n`); chmodSync(h.path(`only/${name}`), 0o755); };
+  const gate = () => spawnSync(join(pkg, 'bin/ratified-python'), ['-I', '-c', 'import sys; print(sys.stdin.read())'],
+    { env: h.env, input: 'the hook JSON', encoding: 'utf8' });
+  h.env.PATH = h.path('only');
+  fake('python3', 'cat; exit 1'); // an old Python, which must not eat the hook's stdin either
   const before = h.tree();
-  const old = h.cli('init');
-  assert.equal(old.status, 1);
-  assert.match(old.out, /found 3\.9\.6\)\. Install it from python\.org/);
-  h.write('only/python', '#!/bin/sh\necho 3.12.1\n');
-  chmodSync(join(bin, 'python'), 0o755);
-  assert.match(h.cli('init').out, /`python` is 3\.12\.1, but the workflow calls `python3`/);
-  rmSync(join(bin, 'python3'));
-  assert.match(h.cli('init').out, /found none\)\. `python` is 3\.12\.1/);
-  rmSync(join(bin, 'python'));
-  assert.deepEqual(h.tree(), before.filter((f) => f !== 'only/python3'));
+  const { status, out } = h.cli('init', pkg);
+  assert.equal(status, 1);
+  assert.match(out, /^ratified: ratified needs Python 3\.11 or newer and found none\. Install it/);
+  assert.deepEqual(h.tree(), before);
+  assert.equal(gate().status, 2); // Claude Code and Codex read 2 as "block", and any other failure as "carry on"
+  // Antigravity carries on after any failure, so its hook answers with a deny instead.
+  mkdirSync(h.path('.ratified'));
+  symlinkSync(join(pkg, 'bin'), h.path('.ratified/bin'));
+  const agy = JSON.parse(readFileSync(join(pkg, 'templates/agy-hooks.json'), 'utf8'))['workflow-gates'].PreToolUse[0].hooks[0].command;
+  const denied = spawnSync('/bin/sh', ['-c', agy], { env: h.env, input: '{}', encoding: 'utf8' });
+  assert.equal(denied.status, 0, denied.stderr);
+  assert.equal(JSON.parse(denied.stdout).decision, 'deny');
+
+  fake('uv', `[ "$1 $2" = "python find" ] && echo '${real}'`);
+  assert.equal(gate().stdout, 'the hook JSON\n');
+  rmSync(h.path('only/uv'));
+  fake('python3.12', `exec '${real}' "$@"`);
+  assert.equal(gate().stdout, 'the hook JSON\n');
 });
 
 test('doctor counts the problems, and uses colour only in a terminal', () => {

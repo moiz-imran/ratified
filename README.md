@@ -129,7 +129,7 @@ It needs Git and Python 3.11 or newer. It runs in a temporary folder with its ow
 
 ## Set it up
 
-You need the agents your `roles.toml` names, Git, and Python 3.11 or newer. My defaults use [Claude Code](https://code.claude.com/docs/en/setup) and the [Codex CLI](https://github.com/openai/codex), signed in. macOS and Linux are tested; on Windows, use WSL.
+You need the agents your `roles.toml` names, Git, and Python 3.11 or newer, whatever language your repos use. It does not have to be your default `python3`: the hooks start through [`bin/ratified-python`](bin/ratified-python), which finds a newer one on your `PATH`, in the usual Homebrew folders or through `uv`. If there is none, the gate blocks the commands it checks and says so. My defaults use [Claude Code](https://code.claude.com/docs/en/setup) and the [Codex CLI](https://github.com/openai/codex), signed in. macOS and Linux are tested; on Windows, use WSL.
 
 ```sh
 npm install -g ratified
@@ -185,7 +185,7 @@ Use this route to work from a Git checkout. `ratified` refuses to write into one
    ```
 5. **Add the hooks.** Merge the `hooks` block from [`templates/settings.json`](templates/settings.json) into `~/.claude/settings.json` and [`templates/codex-hooks.json`](templates/codex-hooks.json) into `~/.codex/hooks.json`. For Antigravity, merge [`templates/agy-hooks.json`](templates/agy-hooks.json) into `~/.gemini/config/hooks.json`. Don't replace your files. Another agent needs `review-gate.py` as its own pre-tool hook, or its pushes aren't gated. Then check the gate:
    ```sh
-   python3 -I ~/.ratified/bin/review-gate.py test
+   ~/.ratified/bin/ratified-python -I ~/.ratified/bin/review-gate.py test
    ```
 6. **Choose the gated repos** in `bin/gates.local.toml`, which extends [`bin/gates.toml`](bin/gates.toml). Every repo with an origin is gated by default. Add personal repos to `ignore_origins` or `ignore_paths`, or set `gate_origins` to gate only your organisations (`github.com/your-org/*`).
 7. **Describe each repo's checks** in `bin/checks.local.toml`, in the format of [`bin/checks.toml`](bin/checks.toml): lint, type check and a unit-test command that takes `{tests}` or `{changed}`. `examples.py` also runs one test at a time, to show that each example's test fails without the change. It works that command out when a check starts `pytest`, `vitest` or `unittest` directly. Otherwise add it as `one_test`.

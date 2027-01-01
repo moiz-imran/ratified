@@ -239,7 +239,7 @@ def pytest_problem(cwd, skip, targets, command):
             log.write(f"{time.strftime('%FT%TZ', time.gmtime())}\tpytest\t{origin}\t{skip}\t{command}\n")
         return None
     return ("Test gate: this runs the whole pytest suite, which eats RAM and time; CI runs it after the push. "
-            f"Run the tests that touch the change with `python3 -I ~/.ratified/bin/checks.py run --repo {top} "
+            f"Run the tests that touch the change with `~/.ratified/bin/ratified-python -I ~/.ratified/bin/checks.py run --repo {top} "
             "--ticket <ticket> --base <base>`, or name the test files or node ids. Only if the user explicitly asks "
             'for a full run, retry with PYTEST_GATE_SKIP="<their reason>" before the command.')
 

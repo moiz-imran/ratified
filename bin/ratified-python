@@ -1,0 +1,33 @@
+#!/bin/sh
+# Run a workflow script with a Python that can run it (3.11 or newer), whatever `python3` is here.
+#
+#   ~/.ratified/bin/ratified-python -I ~/.ratified/bin/review-gate.py
+#
+# The hooks use this because `python3` can be missing, too old, or changed by pyenv or a venv in one
+# repo. An agent lets the command through when its hook crashes, so a wrong Python would skip the gate.
+# Exit 2 when there is no usable Python: Claude Code and Codex read that as "block", not as a crashed hook.
+# Antigravity does not, so templates/agy-hooks.json turns it into a deny.
+
+# Each candidate is run, not only found: a pyenv shim exists even when its version is not installed.
+# </dev/null keeps the hook's JSON on stdin for the script.
+works() {
+  "$1" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null >/dev/null 2>&1
+}
+
+# An app can start its hooks with a shorter PATH than your terminal has. The script keeps the original PATH.
+find_python() {
+  PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"
+  # shortcut: stops at 3.15. Add newer names when they ship; `python3` already covers most of them.
+  for name in python3 python3.15 python3.14 python3.13 python3.12 python3.11 python; do
+    py=$(command -v "$name") && works "$py" && printf '%s\n' "$py" && return
+  done
+  # --system: a repo's own .venv must not choose the version. uv never downloads here.
+  py=$(uv python find --system --no-project --no-python-downloads '>=3.11' </dev/null 2>/dev/null) &&
+    works "$py" && printf '%s\n' "$py"
+}
+
+if ! py=$(find_python); then
+  echo "ratified needs Python 3.11 or newer and found none. Install it from python.org, with \`brew install python\`, or with \`uv python install\`. Until then the review gate blocks the commands it checks." >&2
+  exit 2
+fi
+exec "$py" "$@"

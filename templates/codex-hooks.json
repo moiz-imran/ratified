@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$HOME/.ratified/bin/review-gate.py\"",
+            "command": "\"$HOME/.ratified/bin/ratified-python\" -I \"$HOME/.ratified/bin/review-gate.py\"",
             "timeout": 60,
             "statusMessage": "Checking workflow gates"
           }
